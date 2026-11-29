@@ -27,6 +27,7 @@ const DOCS_BASE: &str = "https://getfloo.com/docs";
 
 const NO_ALIASES: &[&str] = &[];
 const CONFIG_ALIASES: &[&str] = &["app-toml"];
+const EGRESS_ALIASES: &[&str] = &["static-ip", "outbound-ip"];
 
 /// Canonical topics in display order. This registry owns discovery, aliases,
 /// summaries, and the documentation page each topic resolves to.
@@ -111,8 +112,8 @@ pub(crate) const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "egress",
-        summary: "Outbound networking and private-network status",
-        aliases: NO_ALIASES,
+        summary: "Outbound networking, the stable outbound IP, and private networks",
+        aliases: EGRESS_ALIASES,
         path: "guides/networking",
     },
     Topic {
