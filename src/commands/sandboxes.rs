@@ -22,6 +22,7 @@ pub struct CreateArgs<'a> {
     pub timeout: u64,
     pub env: &'a [String],
     pub name: Option<&'a str>,
+    pub keep_warm: Option<f64>,
     pub tags: &'a [String],
     pub block_network: bool,
     pub allow_cidr: &'a [String],
@@ -40,7 +41,7 @@ pub fn create(args: &CreateArgs) {
             process::exit(1);
         })
     });
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "app": args.app,
         "image": image,
         "size": args.size,
@@ -52,6 +53,10 @@ pub fn create(args: &CreateArgs) {
         "outbound_cidr_allowlist": (!args.allow_cidr.is_empty()).then_some(args.allow_cidr),
         "outbound_domain_allowlist": (!args.allow_domain.is_empty()).then_some(args.allow_domain),
     });
+    if let Some(seconds) = args.keep_warm {
+        // Sent only when given: an API from before it refuses the field, even as null.
+        body["keep_warm"] = serde_json::json!(seconds);
+    }
     if !output::is_json_mode() {
         output::info(
             "Creating the sandbox. A new image's first build takes a few minutes.",

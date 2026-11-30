@@ -1870,6 +1870,12 @@ pub enum SandboxesCommands {
         #[arg(long)]
         name: Option<String>,
 
+        /// Seconds its machine stays attached after the last command, 0 to 86400,
+        /// so the next command skips a boot. They bill as a running machine.
+        /// Default: floo's, 30.
+        #[arg(long, value_name = "SECONDS", value_parser = keep_warm_seconds)]
+        keep_warm: Option<f64>,
+
         /// A tag to list it by, as name=value. Repeatable.
         #[arg(long = "tag", value_name = "NAME=VALUE")]
         tags: Vec<String>,
@@ -2151,6 +2157,16 @@ pub enum CronCommands {
 /// Agents and `--json` runs update too: they never run `floo update` on their
 /// own, so a gate on an interactive terminal left them on old releases. Update
 /// notices go to stderr, so stdout and `--json` output stay clean.
+/// `--keep-warm`: seconds, 0 to a day, as the API takes them.
+fn keep_warm_seconds(given: &str) -> Result<f64, String> {
+    match given.parse::<f64>() {
+        Ok(seconds) if (0.0..=86400.0).contains(&seconds) => Ok(seconds),
+        _ => Err(format!(
+            "must be a number of seconds, 0 to 86400, got: {given}"
+        )),
+    }
+}
+
 fn should_check_version(cli: &Cli) -> bool {
     if crate::config::is_local_binary() || crate::config::is_dev_binary() {
         return false;
@@ -2918,6 +2934,7 @@ pub fn run() {
                 timeout,
                 env,
                 name,
+                keep_warm,
                 tags,
                 block_network,
                 allow_cidr,
@@ -2929,6 +2946,7 @@ pub fn run() {
                 timeout,
                 env: &env,
                 name: name.as_deref(),
+                keep_warm,
                 tags: &tags,
                 block_network,
                 allow_cidr: &allow_cidr,

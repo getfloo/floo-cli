@@ -56,8 +56,8 @@ pub struct AppFileConfig {
     /// Route tables pass through unchanged; the server owns their validation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<toml::Table>,
-    /// `[network.tailscale]` passes through unchanged; the server owns its validation
-    /// (getfloo/floo#4059).
+    /// `[network]` (`static_egress`, `[network.tailscale]`) passes through unchanged; the
+    /// server owns its validation (getfloo/floo#4059, getfloo/floo#5057).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<toml::Table>,
     /// Preview data and deprecated aliases are validated by the server.
@@ -866,6 +866,8 @@ name = "my-app"
 type = "web"
 path = "."
 port = 8080
+[network]
+static_egress = true
 [network.tailscale]
 auth_key_secret = "TAILSCALE_AUTHKEY"
 forward = ["db.corp.internal:5432"]
@@ -875,8 +877,10 @@ forward = ["db.corp.internal:5432"]
         let serialized = toml::to_string(&config).unwrap();
         let reloaded: AppFileConfig = toml::from_str(&serialized).unwrap();
         assert_eq!(reloaded.network, config.network);
+        let network = config.network.unwrap();
+        assert_eq!(network["static_egress"].as_bool(), Some(true));
         assert_eq!(
-            config.network.unwrap()["tailscale"]["forward"][0].as_str(),
+            network["tailscale"]["forward"][0].as_str(),
             Some("db.corp.internal:5432")
         );
     }
