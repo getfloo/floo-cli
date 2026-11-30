@@ -24,6 +24,9 @@ pub struct CreateArgs<'a> {
     pub name: Option<&'a str>,
     pub keep_warm: Option<f64>,
     pub tags: &'a [String],
+    pub block_network: bool,
+    pub allow_cidr: &'a [String],
+    pub allow_domain: &'a [String],
 }
 
 /// Create a sandbox and print its ID: on stdout alone, so scripts can take it.
@@ -46,6 +49,9 @@ pub fn create(args: &CreateArgs) {
         "env": pairs(args.env, "--env", "PORT=8000"),
         "name": args.name,
         "tags": pairs(args.tags, "--tag", "task=build"),
+        "block_network": args.block_network,
+        "outbound_cidr_allowlist": (!args.allow_cidr.is_empty()).then_some(args.allow_cidr),
+        "outbound_domain_allowlist": (!args.allow_domain.is_empty()).then_some(args.allow_domain),
     });
     if let Some(seconds) = args.keep_warm {
         // Sent only when given: an API from before it refuses the field, even as null.
