@@ -236,7 +236,7 @@ fn create_sends_what_was_asked_and_prints_only_the_id_on_stdout() {
     let created = server
         .mock("POST", "/v1/orgs/sandboxes")
         .match_body(Matcher::PartialJsonString(
-            r#"{"app":"agents","size":"medium","timeout":900,"env":{"DEBUG":"1"},"tags":{"task":"build"}}"#
+            r#"{"app":"agents","size":"medium","timeout":900,"env":{"DEBUG":"1"},"tags":{"task":"build"},"keep_warm":5.0}"#
                 .to_string(),
         ))
         .with_status(201)
@@ -255,11 +255,35 @@ fn create_sends_what_was_asked_and_prints_only_the_id_on_stdout() {
             "DEBUG=1",
             "--tag",
             "task=build",
+            "--keep-warm",
+            "5",
         ])
         .env("HOME", home.path())
         .assert()
         .success()
         .stdout(format!("{SANDBOX}\n"));
+    created.assert();
+}
+
+#[test]
+fn create_refuses_a_keep_warm_past_a_day_before_asking_the_api() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let created = server.mock("POST", "/v1/orgs/sandboxes").expect(0).create();
+
+    floo()
+        .args([
+            "sandboxes",
+            "create",
+            "--app",
+            "agents",
+            "--keep-warm",
+            "86401",
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("0 to 86400"));
     created.assert();
 }
 
