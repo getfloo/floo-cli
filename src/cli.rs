@@ -1872,7 +1872,7 @@ pub enum SandboxesCommands {
 
         /// Seconds its machine stays attached after the last command, 0 to 86400,
         /// so the next command skips a boot. They bill as a running machine.
-        /// Default: floo's, 30.
+        /// Default: floo's, 5.
         #[arg(long, value_name = "SECONDS", value_parser = keep_warm_seconds)]
         keep_warm: Option<f64>,
 
