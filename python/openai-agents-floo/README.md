@@ -2,11 +2,13 @@
 
 Run the OpenAI Agents SDK shell and filesystem tools in a floo sandbox. This package targets `openai-agents==0.26.0` and `floo-sandbox==0.2.0`.
 
-Install from the root of this checkout with Python 3.11 or newer.
+Install with Python 3.11 or newer.
 
 ```sh
-python -m pip install ./python/openai-agents-floo
+python -m pip install openai-agents-floo==0.1.0
 ```
+
+[floo quickstart](https://getfloo.com/docs/guides/openai-agents-sdk)
 
 Set `FLOO_API_KEY` in the application environment and `FLOO_APP_NAME` to an existing app. Set `FLOO_ORG_ID` to select an org when using a personal key. The floo SDK manages its shared transport. The provider captures that transport when you construct the client.
 
