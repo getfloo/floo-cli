@@ -1,0 +1,19 @@
+[app]
+name = "langchain-sales-report"
+access_mode = "public"
+
+[services.web]
+type = "web"
+path = "."
+port = 8000
+ingress = "public"
+migrate_command = "python report.py initialize"
+
+[managed.default]
+type = "postgres"
+
+[cron.weekly-sales]
+schedule = "0 9 * * 1"
+command = "python report.py refresh"
+service = "web"
+timeout = 120
