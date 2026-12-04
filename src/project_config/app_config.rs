@@ -166,13 +166,25 @@ pub struct ManagedServiceBlock {
 
 const VALID_MANAGED_SERVICE_TYPES: &[&str] = &["postgres", "redis", "storage"];
 
-/// A custom domain declared as `[domains."<hostname>"]` on the prod release.
-/// `service` selects its backend; omission uses the app default. Removing the
-/// block retires the domain while retaining its certificate for seven days.
+/// A custom domain declared as `[domains."<hostname>"]`. It belongs to prod by
+/// default; `environment = "dev"` attaches it to dev instead, and that
+/// environment's deploy applies it. `service` selects its backend; omission uses
+/// the app default. Removing the block retires the domain while retaining its
+/// certificate for seven days.
 #[derive(Debug, Serialize, Default, Clone)]
 pub struct DomainBlock {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<DomainEnvironment>,
+}
+
+/// The environment a custom domain attaches to; unset means prod.
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DomainEnvironment {
+    Dev,
+    Prod,
 }
 
 impl<'de> Deserialize<'de> for DomainBlock {
@@ -181,17 +193,31 @@ impl<'de> Deserialize<'de> for DomainBlock {
         #[serde(deny_unknown_fields)]
         struct Fields {
             service: Option<String>,
+            environment: Option<String>,
         }
 
         // Keep serde's key-specific rejection and attach migration guidance at
         // this boundary so both app and service config parsers explain removal.
         let fields = Fields::deserialize(deserializer).map_err(|err| {
             serde::de::Error::custom(format!(
-                "{err}; domain blocks accept only `service`; remove the block to remove the domain"
+                "{err}; domain blocks accept only `service` and `environment`; \
+                 remove the block to remove the domain"
             ))
         })?;
+        let environment = match fields.environment.as_deref() {
+            None => None,
+            Some("dev") => Some(DomainEnvironment::Dev),
+            Some("prod") => Some(DomainEnvironment::Prod),
+            Some(other) => {
+                return Err(serde::de::Error::custom(format!(
+                    "domain `environment` must be \"dev\" or \"prod\", got \"{other}\"; \
+                     omit it to attach the domain to prod"
+                )))
+            }
+        };
         Ok(Self {
             service: fields.service,
+            environment,
         })
     }
 }
@@ -2079,17 +2105,65 @@ name = "my-app"
 service = "web"
 
 [domains."api.example.com"]
+
+[domains."dev.example.com"]
+environment = "dev"
+
+[domains."www.example.com"]
+environment = "prod"
 "#,
         )
         .unwrap();
 
         let config = load_app_config(dir.path()).unwrap().unwrap();
-        assert_eq!(config.domains.len(), 2);
+        assert_eq!(config.domains.len(), 4);
         assert_eq!(
             config.domains["app.example.com"].service.as_deref(),
             Some("web")
         );
-        assert!(config.domains.contains_key("api.example.com"));
+        assert_eq!(config.domains["app.example.com"].environment, None);
+        assert_eq!(config.domains["api.example.com"].environment, None);
+        assert_eq!(
+            config.domains["dev.example.com"].environment,
+            Some(DomainEnvironment::Dev)
+        );
+        assert_eq!(
+            config.domains["www.example.com"].environment,
+            Some(DomainEnvironment::Prod)
+        );
+
+        // An omitted environment stays omitted, so existing files round-trip unchanged.
+        let serialized = toml::to_string(&config.domains["app.example.com"]).unwrap();
+        assert_eq!(serialized.trim(), r#"service = "web""#);
+        let serialized = toml::to_string(&config.domains["dev.example.com"]).unwrap();
+        assert_eq!(serialized.trim(), r#"environment = "dev""#);
+    }
+
+    #[test]
+    fn test_load_app_config_rejects_unknown_domain_environment() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK.lock().unwrap();
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join(super::super::APP_CONFIG_FILE),
+            r#"[app]
+name = "my-app"
+[domains."app.example.com"]
+environment = "preview"
+"#,
+        )
+        .unwrap();
+
+        let err = load_app_config(dir.path()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidProjectConfig);
+        assert!(
+            err.message
+                .contains(r#"domain `environment` must be "dev" or "prod", got "preview""#),
+            "got: {}",
+            err.message
+        );
+        assert!(!err.suggestion.unwrap().contains("floo update"));
     }
 
     #[test]

@@ -461,9 +461,11 @@ Run `floo notifications list` to see the available categories."
     /// Inspect custom domains declared in floo.app.toml.
     #[command(
         subcommand,
-        after_help = "Declare [domains.\"<host>\"] in floo.app.toml and release to prod.
-Publish the DNS records printed by the deploy or `floo domains show <host>`,
-then run `floo domains watch <host>`. Remove the block to retire the domain."
+        after_help = "Declare [domains.\"<host>\"] in floo.app.toml. A domain belongs to prod
+by default; `environment = \"dev\"` attaches it to dev instead, and that
+environment's deploy applies it. Publish the DNS records printed by the deploy
+or `floo domains show <host>`, then run `floo domains watch <host>`. Remove the
+block to retire the domain."
     )]
     Domains(DomainsCommands),
 
