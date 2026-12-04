@@ -43,6 +43,7 @@ tier = "basic"
 enabled = true
 [managed.db]
 type = "postgres"
+engine = "neon"
 keep_warm = "always"
 size = "large"
 [managed.db.users]

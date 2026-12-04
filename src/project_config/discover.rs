@@ -364,6 +364,7 @@ pub fn discover_managed_services(resolved: &ResolvedApp) -> Vec<ManagedServiceDe
                 service_type: service_type.to_string(),
                 name: "default".to_string(),
                 tier: section.tier.clone(),
+                engine: None,
             })
     });
     let modern = app_cfg
@@ -374,6 +375,7 @@ pub fn discover_managed_services(resolved: &ResolvedApp) -> Vec<ManagedServiceDe
             service_type: block.service_type.clone(),
             name: name.clone(),
             tier: block.tier.clone(),
+            engine: block.engine.clone(),
         });
     let mut result: Vec<_> = legacy.chain(modern).collect();
     result.sort_by(|a, b| (&a.service_type, &a.name).cmp(&(&b.service_type, &b.name)));
@@ -2248,6 +2250,55 @@ command = "node worker.js"
 
         let managed = discover_managed_services(&resolved);
         assert!(managed.is_empty());
+    }
+
+    /// The preflight payload carries a Postgres block's `engine` unchanged, and leaves
+    /// the key out where floo.app.toml does, so the API can refuse an engine change.
+    #[test]
+    fn test_preflight_payload_carries_postgres_engine_only_when_set() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join(crate::project_config::APP_CONFIG_FILE),
+            r#"[app]
+name = "test-app"
+[postgres]
+tier = "basic"
+[managed.main]
+type = "postgres"
+engine = "hybrid"
+[managed.old]
+type = "postgres"
+engine = "neon"
+[managed.cache]
+type = "redis"
+"#,
+        )
+        .unwrap();
+        let app_cfg = crate::project_config::load_app_config(dir.path())
+            .unwrap()
+            .unwrap();
+        let resolved = make_resolved(
+            dir.path(),
+            "test-app",
+            None,
+            Some(app_cfg),
+            AppSource::AppFile,
+        );
+
+        let declared = crate::api_types::DeclaredState {
+            managed_services: discover_managed_services(&resolved),
+            ..Default::default()
+        };
+        let payload = serde_json::to_value(&declared).unwrap();
+        assert_eq!(
+            payload["managed_services"],
+            serde_json::json!([
+                {"type": "postgres", "name": "default", "tier": "basic"},
+                {"type": "postgres", "name": "main", "engine": "hybrid"},
+                {"type": "postgres", "name": "old", "engine": "neon"},
+                {"type": "redis", "name": "cache"}
+            ])
+        );
     }
 
     #[test]

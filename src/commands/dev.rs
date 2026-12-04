@@ -984,6 +984,7 @@ mod tests {
             service_type: kind.into(),
             name: name.into(),
             tier: None,
+            engine: None,
         })
         .collect();
         let session = crate::api_types::DevSessionResponse {
