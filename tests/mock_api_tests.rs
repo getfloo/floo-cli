@@ -6580,6 +6580,7 @@ fn test_preflight_declares_enabled_modern_and_legacy_services_without_lock() {
     let planner = server.mock("POST", format!("/v1/apps/{TEST_APP_ID}/preflight").as_str())
         .match_body(Matcher::PartialJson(serde_json::json!({
             "managed_services": [
+                {"type": "postgres", "name": "db", "engine": "hybrid"},
                 {"type": "postgres", "name": "default", "tier": "basic"},
                 {"type": "redis", "name": "cache", "tier": "basic"},
                 {"type": "redis", "name": "queue"}
@@ -6600,6 +6601,9 @@ fn test_preflight_declares_enabled_modern_and_legacy_services_without_lock() {
 name = "{TEST_APP_NAME}"
 [postgres]
 tier = "basic"
+[managed.db]
+type = "postgres"
+engine = "hybrid"
 [managed.cache]
 type = "redis"
 tier = "basic"
