@@ -969,6 +969,30 @@ domain = "app.example.com"
     }
 
     #[test]
+    fn test_load_service_config_accepts_dev_domain() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join(super::super::SERVICE_CONFIG_FILE),
+            r#"[app]
+name = "my-app"
+[service]
+name = "web"
+type = "web"
+port = 3000
+[domains."dev.example.com"]
+environment = "dev"
+"#,
+        )
+        .unwrap();
+
+        let config = load_service_config(dir.path()).unwrap().unwrap();
+        assert_eq!(
+            config.domains["dev.example.com"].environment,
+            Some(super::super::app_config::DomainEnvironment::Dev)
+        );
+    }
+
+    #[test]
     fn test_load_service_config_with_resources() {
         let dir = TempDir::new().unwrap();
         fs::write(
