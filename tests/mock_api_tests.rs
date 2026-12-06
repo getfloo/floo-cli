@@ -9878,3 +9878,62 @@ fn api_calls_send_the_machines_time_zone() {
         .success();
     whoami.assert();
 }
+
+const EMAIL_DOMAIN_PENDING: &str = r#"{"name":"papers.example","status":"pending","records":[{"type":"TXT","name":"resend._domainkey","value":"p=MIGfMA0","priority":null,"status":"not_started"},{"type":"MX","name":"send","value":"feedback-smtp.us-east-1.amazonses.com","priority":10,"status":"not_started"}],"created_at":"2026-12-06T00:00:00Z","verified_at":null}"#;
+
+#[test]
+fn test_email_domains_add_prints_the_records_to_publish() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+
+    let _m = server
+        .mock("POST", "/v1/orgs/email-domains")
+        .match_body(Matcher::Json(serde_json::json!({"name": "papers.example"})))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(EMAIL_DOMAIN_PENDING)
+        .create();
+
+    floo()
+        .args(["email-domains", "add", "papers.example"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("resend._domainkey.papers.example"))
+        .stderr(predicate::str::contains("send.papers.example"))
+        .stderr(predicate::str::contains(
+            "floo email-domains verify papers.example",
+        ));
+}
+
+#[test]
+fn test_email_domains_remove_in_json_mode_needs_yes() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+
+    let removed = server
+        .mock("DELETE", "/v1/orgs/email-domains/papers.example")
+        .with_status(204)
+        .expect(1)
+        .create();
+
+    floo()
+        .args(["--json", "email-domains", "remove", "papers.example"])
+        .env("HOME", home.path())
+        .assert()
+        .failure();
+
+    floo()
+        .args([
+            "--json",
+            "email-domains",
+            "remove",
+            "papers.example",
+            "--yes",
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""removed":"papers.example""#));
+    removed.assert();
+}

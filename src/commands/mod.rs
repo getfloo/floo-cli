@@ -21,6 +21,7 @@ pub mod docs;
 pub mod doctor;
 pub mod domains;
 pub mod edge;
+pub mod email_domains;
 pub mod env;
 pub mod events;
 pub mod feedback;

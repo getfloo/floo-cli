@@ -337,6 +337,32 @@ impl FlooClient {
         self.handle_response(resp)
     }
 
+    pub fn list_email_domains(&self) -> Result<Value, FlooApiError> {
+        let resp = self.get("/v1/orgs/email-domains")?;
+        self.handle_response_value(resp)
+    }
+
+    pub fn add_email_domain(&self, name: &str) -> Result<Value, FlooApiError> {
+        let body = serde_json::json!({ "name": name });
+        let resp = self.post_json("/v1/orgs/email-domains", &body)?;
+        self.handle_response_value(resp)
+    }
+
+    pub fn verify_email_domain(&self, name: &str) -> Result<Value, FlooApiError> {
+        let path = format!("/v1/orgs/email-domains/{name}/verify");
+        let resp = self.post_json(&path, &serde_json::json!({}))?;
+        self.handle_response_value(resp)
+    }
+
+    pub fn remove_email_domain(&self, name: &str) -> Result<(), FlooApiError> {
+        let resp = self.delete(&format!("/v1/orgs/email-domains/{name}"))?;
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        self.handle_response_value(resp)?;
+        Ok(())
+    }
+
     pub fn update_member_role(
         &self,
         org_id: &str,
