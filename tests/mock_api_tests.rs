@@ -9203,14 +9203,15 @@ mod app_api_keys {
     }
 
     #[test]
-    fn keys_create_json_redacts_secret_and_passes_scopes_and_rate() {
+    fn keys_create_json_redacts_secret_and_passes_scopes_rate_and_prefix() {
         let mut server = Server::new();
         let home = setup_config(&server);
         let resolve = mock_resolve_app(&mut server);
         let consumers = mock_consumers(&mut server);
         let create = mock_create_key(
             &mut server,
-            json!({"name": "worker", "scopes": ["read", "write"], "rate_limit_rpm": 1200}),
+            json!({"name": "worker", "scopes": ["read", "write"], "rate_limit_rpm": 1200,
+                "prefix": "perceptron"}),
         );
         let result = create_key_command(&home)
             .args([
@@ -9221,6 +9222,8 @@ mod app_api_keys {
                 "write",
                 "--rate-limit-rpm",
                 "1200",
+                "--prefix",
+                "perceptron",
             ])
             .assert()
             .success()

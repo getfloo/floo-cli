@@ -1183,6 +1183,10 @@ pub enum AppKeyCommands {
         /// Requests per minute (server default: 600).
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100_000))]
         rate_limit_rpm: Option<u32>,
+        /// Key prefix, e.g. 'perceptron': the key reads perceptron-<random>-<checksum>
+        /// instead of floo_consumer.<random>.
+        #[arg(long)]
+        prefix: Option<String>,
         /// App name or ID (uses config if omitted).
         #[arg(short, long)]
         app: Option<String>,
@@ -2699,12 +2703,14 @@ pub fn run() {
                     consumer,
                     scopes,
                     rate_limit_rpm,
+                    prefix,
                     app,
                 } => commands::apps::create_key(
                     &name,
                     &consumer,
                     &scopes,
                     rate_limit_rpm,
+                    prefix.as_deref(),
                     app.as_deref(),
                 ),
                 AppKeyCommands::Revoke { key_id, app } => {
