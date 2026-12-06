@@ -433,6 +433,23 @@ Examples:
     )]
     Env(EnvCommands),
 
+    /// Send your apps' email from your own domain.
+    #[command(
+        subcommand,
+        name = "email-domains",
+        after_help = "\
+Examples:
+  floo email-domains add example.com       Add a domain and print its DNS records
+  floo email-domains verify example.com    Check the records after you publish them
+  floo email-domains list --json           Every domain and its status
+  floo email-domains remove example.com    Go back to floo's sender
+
+Then set `email_from = \"accounts@example.com\"` under [managed.<db>.users] in
+floo.app.toml. Until the domain is verified, sign-in codes come from
+noreply@auth.getfloo.app."
+    )]
+    EmailDomains(EmailDomainsCommands),
+
     /// View and tune which emails floo sends you.
     #[command(
         subcommand,
@@ -1337,6 +1354,34 @@ pub enum EnvCommands {
 
         #[command(flatten)]
         preflight: PreflightArgs,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum EmailDomainsCommands {
+    /// Add a domain your apps may send email from, and print the DNS records it needs.
+    Add {
+        /// The domain, e.g. example.com.
+        domain: String,
+    },
+
+    /// List the org's email domains and their status.
+    List,
+
+    /// Check the domain's DNS records now.
+    Verify {
+        /// The domain to check.
+        domain: String,
+    },
+
+    /// Remove a domain; apps that send from it go back to floo's sender.
+    Remove {
+        /// The domain to remove.
+        domain: String,
+
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -2759,6 +2804,15 @@ pub fn run() {
                         secret,
                     );
                 }
+            }
+        },
+
+        Commands::EmailDomains(sub) => match sub {
+            EmailDomainsCommands::Add { domain } => commands::email_domains::add(&domain),
+            EmailDomainsCommands::List => commands::email_domains::list(),
+            EmailDomainsCommands::Verify { domain } => commands::email_domains::verify(&domain),
+            EmailDomainsCommands::Remove { domain, yes } => {
+                commands::email_domains::remove(&domain, yes)
             }
         },
 
