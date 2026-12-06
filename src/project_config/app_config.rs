@@ -804,7 +804,6 @@ fn validate_postgres_engine(name: &str, block: &ManagedServiceBlock) -> Result<(
             let neon_only = [
                 ("keep_warm", block.keep_warm.is_some()),
                 ("size", block.size.is_some()),
-                ("users", block.users.is_some()),
                 ("tier", block.tier.is_some()),
             ];
             match neon_only.into_iter().find(|(_, set)| *set) {
@@ -1184,10 +1183,12 @@ tier = "hobby"
         let dir = TempDir::new().unwrap();
         write_app_toml(
             &dir,
-            "[managed.db]\ntype = \"postgres\"\nengine = \"hybrid\"\n",
+            "[managed.db]\ntype = \"postgres\"\nengine = \"hybrid\"\n\n[managed.db.users]\n",
         );
         let config = load_app_config(dir.path()).unwrap().unwrap();
         assert_eq!(config.managed["db"].engine.as_deref(), Some("hybrid"));
+        // Sign-in works on both engines, as on the API.
+        assert!(config.managed["db"].users.is_some());
     }
 
     #[test]
