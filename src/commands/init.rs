@@ -118,7 +118,7 @@ fn init_dry_run(project_path: &std::path::Path, name: Option<String>, detection:
         }
         if !dockerfile_exists {
             lines.push(format!(
-                "  no Dockerfile: write one before deploying ({DOCKERFILES_GUIDE})"
+                "  no Dockerfile: floo writes one at build for Node, Python and Go ({DOCKERFILES_GUIDE})"
             ));
         }
         lines.join("\n")
@@ -263,7 +263,7 @@ fn init_non_interactive(
 
     if !project_path.join("Dockerfile").exists() {
         json_data["suggestion"] = serde_json::json!(format!(
-            "No Dockerfile. Write one before deploying: {DOCKERFILES_GUIDE}"
+            "No Dockerfile. floo writes one at build for Node, Python and Go: {DOCKERFILES_GUIDE}"
         ));
     }
 
@@ -436,7 +436,7 @@ fn init_interactive(
     output::info(&format!("Wrote {}", project_config::APP_CONFIG_FILE), None);
     if !project_path.join("Dockerfile").exists() {
         output::info(
-            &format!("No Dockerfile. Write one before deploying: {DOCKERFILES_GUIDE}"),
+            &format!("No Dockerfile. floo writes one at build for Node, Python and Go: {DOCKERFILES_GUIDE}"),
             None,
         );
     }

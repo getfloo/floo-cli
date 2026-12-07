@@ -717,6 +717,17 @@ pub struct Deploy {
     pub finished_at: Option<String>,
     #[serde(default)]
     pub duration_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<DeployStep>,
+}
+
+/// One pipeline step of a deploy. A skipped step says why in `skip_reason`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeployStep {
+    pub name: String,
+    pub status: String,
+    #[serde(default)]
+    pub skip_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
