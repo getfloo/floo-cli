@@ -90,8 +90,17 @@ pub fn exec(
     });
     let result = call(|client| client.exec_in_sandbox(sandbox_id, &body, timeout));
     let code = result.get("exit_code").and_then(Value::as_i64).unwrap_or(1);
-    if output::is_json_mode() {
+    if output::is_json_mode() && code == 0 {
         output::success("Ran the command.", Some(result));
+    } else if output::is_json_mode() {
+        // An agent reads `success`: a command that failed is not a success, and any file
+        // it was writing may be empty or missing.
+        output::error_with_data(
+            &format!("The command exited with {code}."),
+            &ErrorCode::Other("SANDBOX_COMMAND_FAILED".into()),
+            Some("Read stderr in data. A file the command was writing may be empty or missing."),
+            Some(result),
+        );
     } else {
         output::printed(
             result.get("stdout").and_then(Value::as_str).unwrap_or(""),
@@ -179,9 +188,17 @@ fn download(sandbox_id: &str, path: &str, destination: &str) {
     }
     let content = result.get("content").and_then(Value::as_str).unwrap_or("");
     let bytes = if result.get("encoding").and_then(Value::as_str) == Some("base64") {
-        base64::engine::general_purpose::STANDARD
-            .decode(content)
-            .unwrap_or_default()
+        match base64::engine::general_purpose::STANDARD.decode(content) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                output::error(
+                    &format!("floo sent {sandbox_id}:{path} in base64 it could not decode: {e}"),
+                    &ErrorCode::InvalidResponse,
+                    Some("Copy it again; nothing was written."),
+                );
+                process::exit(1);
+            }
+        }
     } else {
         content.as_bytes().to_vec()
     };
@@ -198,12 +215,20 @@ fn download(sandbox_id: &str, path: &str, destination: &str) {
         );
         process::exit(1);
     }
-    if destination != "-" {
-        output::success(
-            &format!("Copied {sandbox_id}:{path} to {destination}."),
-            Some(serde_json::json!({ "bytes": bytes.len() })),
-        );
+    if destination == "-" {
+        return;
     }
+    let data = serde_json::json!({ "bytes": bytes.len(), "empty": bytes.is_empty() });
+    if bytes.is_empty() {
+        // A file left empty by a command that failed reads as a success otherwise.
+        output::warn(&format!(
+            "{sandbox_id}:{path} is empty (0 bytes): the command that wrote it may have failed."
+        ));
+    }
+    output::success(
+        &format!("Copied {sandbox_id}:{path} to {destination}."),
+        Some(data),
+    );
 }
 
 fn upload(source: &str, sandbox_id: &str, path: &str) {
