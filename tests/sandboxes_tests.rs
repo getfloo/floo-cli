@@ -42,7 +42,7 @@ fn mock_resolve_app(server: &mut Server) -> Mock {
 
 const LISTED: &str = r#"{"sandboxes":[{"id":"sb-abc123","app_id":"app-uuid-1234","app_name":"agents","name":null,
   "state":"running","size":"small","vcpus":1,"memory_mib":512,"created_at":"2026-11-24T21:00:00Z",
-  "agent_worker":false,"parent_id":null,"tags":{"user":"ada","task":"build"}}],
+  "agent_worker":false,"parent_id":null,"tags":{"user":"ada","task":"build"},"cost_usd":0.0031}],
   "vcpus_in_use":1,"vcpus_limit":16}"#;
 
 #[test]
@@ -69,6 +69,7 @@ fn list_asks_for_the_app_and_every_tag_and_shows_each_sandbox_with_its_tags() {
         .success()
         .stderr(predicate::str::contains(SANDBOX))
         .stderr(predicate::str::contains("task=build,user=ada"))
+        .stderr(predicate::str::contains("$0.0031"))
         .stderr(predicate::str::contains("1 of 16 vCPUs in use."));
     listed.assert();
 }

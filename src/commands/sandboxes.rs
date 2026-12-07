@@ -293,13 +293,16 @@ pub fn list(app: Option<&str>, tags: &[String]) {
                 field(s, "name"),
                 field(s, "state"),
                 field(s, "size"),
+                cost_text(s),
                 tags_text(s),
                 field(s, "created_at"),
             ]
         })
         .collect();
     output::table(
-        &["ID", "App", "Name", "State", "Size", "Tags", "Created"],
+        &[
+            "ID", "App", "Name", "State", "Size", "Cost", "Tags", "Created",
+        ],
         &rows,
         None,
     );
@@ -470,6 +473,21 @@ fn number(result: &Value, key: &str) -> String {
 }
 
 /// A sandbox's tags as `name=value` pairs, in name order.
+/// What a sandbox has billed so far, in dollars: four places under a cent, since
+/// most sandboxes cost less. A database's sandbox bills its service; an API from
+/// before the field sends none.
+fn cost_text(sandbox: &Value) -> String {
+    match sandbox.get("cost_usd") {
+        Some(Value::Null) => "database".to_string(),
+        Some(cost) => match cost.as_f64() {
+            Some(usd) if usd > 0.0 && usd < 0.01 => format!("${usd:.4}"),
+            Some(usd) => format!("${usd:.2}"),
+            None => "-".to_string(),
+        },
+        None => "-".to_string(),
+    }
+}
+
 fn tags_text(sandbox: &Value) -> String {
     let Some(tags) = sandbox.get("tags").and_then(Value::as_object) else {
         return "-".to_string();
