@@ -68,6 +68,13 @@ pub fn rollback(app_name: &str, deploy_id: &str, yes: bool) {
     };
 
     spinner.finish();
+    // Why migrations do not run, and the database restore to match when later deploys
+    // ran some: the API seeds it on the MIGRATE step when it creates the rollback.
+    let migrate_note = result
+        .steps
+        .iter()
+        .find(|step| step.name == "migrate")
+        .and_then(|step| step.skip_reason.clone());
 
     // The API returns the rollback deploy while the worker is still running it.
     let result = super::deploy::poll_deploy(&client, app_id, &result);
@@ -80,6 +87,9 @@ pub fn rollback(app_name: &str, deploy_id: &str, yes: bool) {
         process::exit(1);
     }
 
+    if let Some(note) = migrate_note {
+        output::warn(&format!("Database not rolled back: {note}."));
+    }
     let risk: RiskMetadata = Tier::Two.into();
     output::success(
         &format!("Rolled back {name} to deploy {deploy_id}."),

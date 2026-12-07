@@ -3265,6 +3265,32 @@ fn test_deploy_rollback_json() {
 }
 
 #[test]
+fn test_rollback_says_the_database_was_not_rolled_back() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let _m_rollback = server
+        .mock("POST", format!("/v1/apps/{TEST_APP_ID}/rollback").as_str())
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_body(
+            r#"{"id":"deploy-789","status":"live","created_at":"2024-01-02T00:00:00Z",
+            "steps":[{"name":"migrate","status":"skipped","skip_reason":"migrations do not run. To put the database back as it was then, run `floo db restore --to 2026-12-07T18:30:05Z`"}]}"#,
+        )
+        .create();
+
+    floo()
+        .args(["rollback", TEST_APP_NAME, "deploy-456", "--yes"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "Database not rolled back: migrations do not run. To put the database back",
+        ))
+        .stderr(predicate::str::contains("--to 2026-12-07T18:30:05Z"));
+}
+
+#[test]
 fn test_deploy_rollback_refuses_without_yes_in_json_mode() {
     let mut server = Server::new();
     let home = setup_config(&server);
