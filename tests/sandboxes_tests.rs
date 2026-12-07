@@ -356,6 +356,82 @@ fn exec_prints_each_stream_and_exits_with_the_commands_code() {
 }
 
 #[test]
+fn exec_json_reports_a_failed_command_as_not_a_success() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _ran = server
+        .mock("POST", format!("/v1/orgs/sandboxes/{SANDBOX}/exec").as_str())
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(
+            r#"{"exit_code":1,"stdout":"","stderr":"ModuleNotFoundError\n","timed_out":false,"truncated":false}"#,
+        )
+        .create();
+
+    let out = floo()
+        .args([
+            "--json",
+            "sandboxes",
+            "exec",
+            SANDBOX,
+            "--",
+            "python3",
+            "chart.py",
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let doc: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(doc["success"], false);
+    assert_eq!(doc["error"]["code"], "SANDBOX_COMMAND_FAILED");
+    assert_eq!(doc["data"]["exit_code"], 1);
+}
+
+#[test]
+fn cp_of_an_empty_file_warns_and_says_so() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _read = server
+        .mock(
+            "GET",
+            format!("/v1/orgs/sandboxes/{SANDBOX}/files/content").as_str(),
+        )
+        .match_query(Matcher::Any)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"content":"","encoding":"utf-8"}"#)
+        .create();
+    let copied = home.path().join("chart.png");
+
+    floo()
+        .args(["sandboxes", "cp", &format!("{SANDBOX}:/tmp/chart.png")])
+        .arg(copied.to_str().unwrap())
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("is empty (0 bytes)"));
+    let out = floo()
+        .args([
+            "--json",
+            "sandboxes",
+            "cp",
+            &format!("{SANDBOX}:/tmp/chart.png"),
+        ])
+        .arg(copied.to_str().unwrap())
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let doc: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(doc["data"]["empty"], true);
+}
+
+#[test]
 fn cp_uploads_text_and_downloads_bytes_as_they_were() {
     let mut server = Server::new();
     let home = setup_config(&server);
