@@ -554,14 +554,15 @@ Read the returned URL for guidance; page content is not bundled or version-pinne
         topic: Option<String>,
     },
 
-    /// Query, inspect, and export an app's managed database.
+    /// Query, inspect, export, and import an app's managed database.
     #[command(
         subcommand,
         after_help = "\
 Examples:
   floo db query --app my-app \"SELECT * FROM users LIMIT 10\"
   floo db schema --app my-app
-  floo db dump --app my-app --env prod -o my-app.sql"
+  floo db dump --app my-app --env prod -o my-app.sql
+  floo db import app.sql --app my-app"
     )]
     Db(DbCommands),
 
@@ -1873,6 +1874,43 @@ Restore elsewhere:
         format: String,
     },
 
+    /// Load a pg_dump file into the app's managed database.
+    ///
+    /// Runs your local `psql` (plain SQL) or `pg_restore` (custom, tar or
+    /// directory dumps, PostgreSQL 17 or newer) against the environment's
+    /// `DATABASE_URL`, in one transaction that stops at the first error, so a
+    /// failed import changes nothing. Owner and grant statements are skipped.
+    /// Afterwards each sequence is moved past its column's highest value, so
+    /// the next insert gets a new id. Reading `DATABASE_URL` needs a
+    /// write-scoped key.
+    #[command(after_help = "\
+Examples:
+  floo db import app.sql --app my-app
+  floo db import app.dump --app my-app --env prod --yes
+
+Make the dump on the old host:
+  pg_dump --no-owner --no-privileges -f app.sql \"$OLD_DATABASE_URL\"
+  pg_dump --data-only -f data.sql \"$OLD_DATABASE_URL\"   (tables made by your migrations)")]
+    Import {
+        /// The dump file (plain SQL, or a pg_dump archive).
+        file: PathBuf,
+
+        /// App name or ID (reads from config if omitted).
+        #[arg(short, long)]
+        app: Option<String>,
+
+        /// Environment to import into: dev or prod.
+        #[arg(long, default_value = "dev", value_parser = ["dev", "prod"])]
+        env: String,
+
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
+
+        #[command(flatten)]
+        preflight: PreflightArgs,
+    },
+
     /// Restore the app's database, in place, to an earlier time.
     ///
     /// Every write after that time is replaced. Connection strings do not
@@ -2971,6 +3009,13 @@ pub fn run() {
                 output,
                 format,
             } => commands::db::dump(app.as_deref(), &env, &output, &format),
+            DbCommands::Import {
+                file,
+                app,
+                env,
+                yes,
+                preflight: _,
+            } => commands::db_import::import(app.as_deref(), &env, &file, yes),
             DbCommands::Restore {
                 app,
                 env,

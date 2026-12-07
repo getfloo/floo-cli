@@ -14,6 +14,7 @@ pub mod command_tree;
 pub mod connect;
 pub mod cron;
 pub mod db;
+pub mod db_import;
 pub mod deploy;
 pub mod deploys;
 pub mod dev;
