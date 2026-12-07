@@ -572,6 +572,21 @@ fn mock_watch(server: &mut Server, name: &str, sha: &str) -> Vec<mockito::Mock> 
                     .to_string(),
             )
             .create(),
+        // A live deploy lists the cron jobs its environment now has.
+        server
+            .mock("GET", format!("/v1/apps/{APP_ID}/cron").as_str())
+            .match_query(Matcher::UrlEncoded("env".into(), "dev".into()))
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                json!({"cron_jobs": [{
+                    "id": "cj-1", "name": "nightly", "schedule": "0 9 * * *", "command": "run",
+                    "service_name": "web", "timeout": 300, "enabled": true,
+                    "last_run_at": null, "last_status": null,
+                }]})
+                .to_string(),
+            )
+            .create(),
     ]
 }
 
@@ -627,6 +642,7 @@ fn a_github_folder_creates_the_app_on_its_repo_pushes_and_watches() {
     let doc = json_document(&out);
     assert_eq!(doc["data"]["plan"]["decision"], "connect_github");
     assert_eq!(doc["data"]["deploy"]["status"], "live");
+    assert_eq!(doc["data"]["cron_jobs"][0]["name"], "nightly");
     let args = pushed(&env).unwrap();
     assert_eq!(args[2..], ["push", "origin", "HEAD:refs/heads/main"]);
 }

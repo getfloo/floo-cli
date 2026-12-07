@@ -3496,11 +3496,79 @@ fn test_cron_commands_target_the_requested_env() {
             TEST_APP_NAME,
             "--env",
             "prod",
+            "--no-wait",
         ])
         .env("HOME", home.path())
         .assert()
         .success();
     m_run.assert();
+}
+
+/// `floo cron run` answers with the run's result: the job as GET returns it before
+/// the trigger, then with a later `last_run_at` and the status given.
+fn cron_run_with_result(status: &str) -> assert_cmd::assert::Assert {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let job = |last_run_at: &str, last_status: &str| {
+        format!(
+            r#"{{"id":"cj-1","name":"nightly","schedule":"0 9 * * *","command":"run","service_name":"web","timeout":60,"enabled":true,"last_run_at":{last_run_at},"last_status":{last_status}}}"#
+        )
+    };
+    let before = job(r#""2026-12-06T09:00:00Z""#, r#""success""#);
+    let running = job(r#""2026-12-07T09:00:00Z""#, "null");
+    let done = job(r#""2026-12-07T09:00:00Z""#, &format!(r#""{status}""#));
+    let reads = AtomicUsize::new(0);
+    let _get = server
+        .mock(
+            "GET",
+            format!("/v1/apps/{TEST_APP_ID}/cron/nightly").as_str(),
+        )
+        .match_query(Matcher::Any)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body_from_request(move |_| {
+            let body = match reads.fetch_add(1, Ordering::SeqCst) {
+                0 => &before,
+                1 => &running,
+                _ => &done,
+            };
+            body.clone().into_bytes()
+        })
+        .create();
+    let _run = server
+        .mock(
+            "POST",
+            format!("/v1/apps/{TEST_APP_ID}/cron/nightly/run").as_str(),
+        )
+        .match_query(Matcher::Any)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"name":"nightly","triggered":true,"message":"queued"}"#)
+        .create();
+    floo()
+        .args(["cron", "run", "nightly", "--app", TEST_APP_NAME, "--json"])
+        .env("HOME", home.path())
+        .assert()
+}
+
+#[test]
+fn test_cron_run_waits_for_the_run_and_reports_success() {
+    let out = cron_run_with_result("success").success();
+    let body: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(body["data"]["status"], "success");
+    assert_eq!(body["data"]["last_run_at"], "2026-12-07T09:00:00Z");
+}
+
+#[test]
+fn test_cron_run_that_fails_exits_1_and_points_at_its_logs() {
+    let out = cron_run_with_result("failed").failure();
+    let body: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(body["error"]["code"], "CRON_RUN_FAILED");
+    assert_eq!(body["data"]["status"], "failed");
+    let suggestion = body["error"]["suggestion"].as_str().unwrap();
+    assert!(suggestion.contains("floo logs --cron nightly --env dev"));
 }
 
 #[test]

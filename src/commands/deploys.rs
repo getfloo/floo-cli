@@ -7,7 +7,7 @@ use chrono::Utc;
 use colored::Colorize;
 
 use crate::api_client::FlooClient;
-use crate::api_types::{CoalescedCommit, Deploy, Release};
+use crate::api_types::{CoalescedCommit, CronJobResponse, Deploy, Release};
 use crate::commands::deploy::{poll_deploy, render_diagnostics, settle_to_terminal, stream_deploy};
 use crate::deploy_status;
 use crate::errors::ErrorCode;
@@ -642,7 +642,39 @@ pub fn watch(app: Option<&str>, commit: Option<&str>, plan: Option<serde_json::V
     if let Some(plan) = plan {
         data.insert("plan".into(), plan);
     }
+    let live = deploy_status::classify(followed.deploy.status.as_deref().unwrap_or(""))
+        == Some(deploy_status::Terminal::Live);
+    let env = followed.deploy.env.as_deref().unwrap_or("dev");
+    let crons = live.then(|| cron_jobs(&client, &app_id, env)).flatten();
+    if let Some(crons) = &crons {
+        data.insert("cron_jobs".into(), output::to_value(crons));
+    }
     report(&followed.deploy, data);
+    if let Some(crons) = crons.filter(|crons| !crons.is_empty() && !output::is_json_mode()) {
+        eprintln!("Cron jobs in {env}:");
+        for job in crons {
+            let off = if job.enabled { "" } else { ", disabled" };
+            eprintln!(
+                "  {} ({}, service {}{off})",
+                job.name, job.schedule, job.service_name
+            );
+        }
+    }
+}
+
+/// The environment's cron jobs once a deploy is live, so the output says what a
+/// deploy registered without a second command. A failed read only warns.
+fn cron_jobs(client: &FlooClient, app_id: &str, env: &str) -> Option<Vec<CronJobResponse>> {
+    match client.list_cron_jobs(app_id, env) {
+        Ok(list) => Some(list.cron_jobs),
+        Err(e) => {
+            output::warn(&format!(
+                "Could not list cron jobs ({}); run `floo cron list --env {env}`.",
+                e.message
+            ));
+            None
+        }
+    }
 }
 
 /// Follow the app's dev deploy of `commit` (the newest dev deploy without one)

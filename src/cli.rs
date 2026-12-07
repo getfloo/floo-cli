@@ -155,15 +155,15 @@ Examples:
   floo deploy                              Deploy the repository in the current directory
   floo deploy ./my-app                     Deploy ./my-app
   floo deploy --github                     No remote yet: create a private GitHub repo with gh
-  floo deploy --hosted                     Let floo host a copy of the code instead
+  floo deploy --hosted                     Let floo host a copy even when the folder has a remote
   floo deploy --name shop-2                Use another app name (written to floo.app.toml)
   floo deploy --preflight --json           Check the config and show the plan; nothing is created or pushed
   floo deploy --rebuild --app my-app       Build the app's current commit again
   floo deploy --restart --app my-app       Apply env var changes without a build
 
 floo asks the API where the code deploys from, then creates, connects or pushes.
-A folder that pushes to github.com deploys from that repo; floo hosts a copy only
-with --hosted. The default branch deploys dev; any other branch gets a preview
+A folder that pushes to github.com deploys from that repo; a folder with no remote
+gets a copy floo hosts, unless --github. The default branch deploys dev; any other branch gets a preview
 URL and leaves dev alone. Every stop creates nothing and names the fix. Commit
 your changes first.
 
@@ -582,7 +582,7 @@ schema, or https://getfloo.com/docs/guides/cron-jobs for the long-form guide.",
 Examples:
   floo cron list --app my-app              List all cron jobs and their last run status
   floo cron show daily-report --app my-app  Show details for a single cron job
-  floo cron run daily-report --app my-app  Manually trigger a cron job
+  floo cron run daily-report --app my-app  Run a cron job now and wait for its result
 
 Schedules are declared in floo.app.toml under [cron.<name>]. This CLI is
 read-only + manual trigger; new jobs are added by editing config and deploying."
@@ -2254,7 +2254,7 @@ pub enum CronCommands {
         env: String,
     },
 
-    /// Manually trigger a cron job by name.
+    /// Run a cron job now and wait for its result (exits 1 if it fails).
     ///
     /// Accepts the job name positionally (legacy form) or as `--name` for
     /// parity with the rest of the CLI's flag-based API. Pass exactly one.
@@ -2274,6 +2274,10 @@ pub enum CronCommands {
         /// Environment the cron job runs in.
         #[arg(long, default_value = "dev", value_parser = ["dev", "prod"])]
         env: String,
+
+        /// Return once the run is queued instead of waiting for its result.
+        #[arg(long)]
+        no_wait: bool,
 
         #[command(flatten)]
         preflight: PreflightArgs,
@@ -3068,6 +3072,7 @@ pub fn run() {
                 app,
                 name_flag,
                 env,
+                no_wait,
                 preflight: _,
             } => {
                 let resolved = name.or(name_flag).unwrap_or_else(|| {
@@ -3078,7 +3083,7 @@ pub fn run() {
                     );
                     std::process::exit(1);
                 });
-                commands::cron::run(app.as_deref(), &resolved, &env)
+                commands::cron::run(app.as_deref(), &resolved, &env, !no_wait)
             }
         },
 
