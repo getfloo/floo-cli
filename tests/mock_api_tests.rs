@@ -10249,3 +10249,37 @@ fn db_copies_list_returns_the_copies_json() {
         .success()
         .stdout(predicate::str::contains(r#""id":"copy-1""#));
 }
+
+#[test]
+fn db_query_copy_sends_the_copy_id() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let query = server
+        .mock("POST", format!("/v1/apps/{TEST_APP_ID}/db/query").as_str())
+        .match_body(Matcher::PartialJson(serde_json::json!({
+            "sql": "SELECT * FROM orders WHERE id = 3",
+            "copy_id": "copy-1"
+        })))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"columns":["id"],"rows":[[3]],"row_count":1}"#)
+        .create();
+
+    floo()
+        .args([
+            "--json",
+            "db",
+            "query",
+            "SELECT * FROM orders WHERE id = 3",
+            "--copy",
+            "copy-1",
+            "--app",
+            TEST_APP_NAME,
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""rows":[[3]]"#));
+    query.assert();
+}

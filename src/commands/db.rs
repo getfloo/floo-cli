@@ -48,7 +48,7 @@ fn validate_query_args(sql: &str, limit: u32) -> Result<(), FlooError> {
     Ok(())
 }
 
-pub fn query(app_flag: Option<&str>, sql: &str, environment: &str, limit: u32) {
+pub fn query(app_flag: Option<&str>, sql: &str, environment: &str, limit: u32, copy: Option<&str>) {
     // Validate offline first so a bad request fails cleanly (honoring --json)
     // before any auth/network — and so a --dry-run of an invalid query reports
     // the same error the real run would, not a confident "would run".
@@ -63,8 +63,12 @@ pub fn query(app_flag: Option<&str>, sql: &str, environment: &str, limit: u32) {
     // before require_auth() (mirrors cron.rs).
     if output::is_dry_run_mode() {
         let target = app_flag.unwrap_or("(reads from config)");
+        let on = match copy {
+            Some(id) => format!("copy: {id}"),
+            None => format!("env: {environment}"),
+        };
         let preview = format!(
-            "Would run this SQL against '{target}' (env: {environment}, limit: {limit}). \
+            "Would run this SQL against '{target}' ({on}, limit: {limit}). \
              No query is executed in dry-run mode.\nSQL: {sql}"
         );
         output::dry_run_preview(
@@ -73,6 +77,7 @@ pub fn query(app_flag: Option<&str>, sql: &str, environment: &str, limit: u32) {
                 "action": "db_query",
                 "app": app_flag,
                 "env": environment,
+                "copy": copy,
                 "limit": limit,
                 "sql": sql,
             }),
@@ -84,7 +89,7 @@ pub fn query(app_flag: Option<&str>, sql: &str, environment: &str, limit: u32) {
     let client = super::init_client(None);
     let (app_id, _app_name) = super::resolve_app_from_config(&client, app_flag);
 
-    let result = match client.db_query(&app_id, sql, environment, limit) {
+    let result = match client.db_query(&app_id, sql, environment, limit, copy) {
         Ok(r) => r,
         Err(e) => {
             output::error(&e.message, &ErrorCode::from_api(&e.code), None);

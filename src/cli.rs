@@ -1829,7 +1829,8 @@ pub enum DbCommands {
 Examples:
   floo db query --app my-app \"SELECT id, email FROM users LIMIT 5\"
   floo db query --app my-app \"SELECT COUNT(*) FROM orders\" --env prod
-  floo db query --app my-app \"SELECT * FROM logs\" --limit 50")]
+  floo db query --app my-app \"SELECT * FROM logs\" --limit 50
+  floo db query --app my-app \"SELECT * FROM orders WHERE id = 42\" --copy <copy-id>")]
     Query {
         /// SQL query to execute.
         sql: String,
@@ -1845,6 +1846,11 @@ Examples:
         /// Maximum number of rows to return.
         #[arg(long, default_value = "1000")]
         limit: u32,
+
+        /// Query a running copy of the database (`floo db restore --new`,
+        /// `floo db copies list`) instead of the environment's database.
+        #[arg(long, value_name = "COPY_ID", conflicts_with = "env")]
+        copy: Option<String>,
 
         #[command(flatten)]
         preflight: PreflightArgs,
@@ -3074,8 +3080,9 @@ pub fn run() {
                 app,
                 env,
                 limit,
+                copy,
                 preflight: _,
-            } => commands::db::query(app.as_deref(), &sql, &env, limit),
+            } => commands::db::query(app.as_deref(), &sql, &env, limit, copy.as_deref()),
             DbCommands::Schema { app } => commands::db::schema(app.as_deref()),
             DbCommands::Dump {
                 app,

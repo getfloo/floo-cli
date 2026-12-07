@@ -1481,12 +1481,16 @@ impl FlooClient {
         sql: &str,
         environment: &str,
         limit: u32,
+        copy_id: Option<&str>,
     ) -> Result<Value, FlooApiError> {
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "sql": sql,
             "env": environment,
             "limit": limit,
         });
+        if let Some(id) = copy_id {
+            body["copy_id"] = Value::String(id.to_string());
+        }
         let resp = self.post_json(&format!("/v1/apps/{app_id}/db/query"), &body)?;
         self.handle_response_value(resp)
     }
