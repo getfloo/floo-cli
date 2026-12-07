@@ -4331,6 +4331,29 @@ fn test_services_list_empty_when_no_services_of_either_kind() {
 }
 
 #[test]
+fn test_edge_cache_lists_each_environment_rule() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let _cache = server
+        .mock("GET", format!("/v1/apps/{TEST_APP_ID}/edge/cache").as_str())
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(
+            r#"{"environments":[{"env":"dev","env_slug":"dev","rules":[{"path":"/papers/*","ttl":300,"stale_while_revalidate":3600}]},{"env":"prod","env_slug":"prod","rules":[]}]}"#,
+        )
+        .create();
+
+    floo()
+        .args(["edge", "cache", "--app", TEST_APP_NAME])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("/papers/*"))
+        .stderr(predicate::str::contains("3600"));
+}
+
+#[test]
 fn test_edge_routes_list_json_uses_customer_safe_endpoint() {
     let mut server = Server::new();
     let home = setup_config(&server);

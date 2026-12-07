@@ -328,7 +328,8 @@ pub struct EnvironmentResources {
     pub min_instances: Option<u32>,
 }
 
-/// The `[edge]` IP/CIDR firewall section (#1358). Mirrors the API's
+/// The `[edge]` section: the IP/CIDR firewall (#1358) and `[[edge.cache]]`
+/// rules. Mirrors the API's
 /// config-as-code shape so a file the server accepts parses locally too;
 /// full CIDR syntax is validated server-side (one authority) — the CLI
 /// checks shape only.
@@ -341,6 +342,19 @@ pub struct EdgeSection {
     pub default_action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    /// `[[edge.cache]]` paths the edge caches; path syntax and bounds are
+    /// validated server-side.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cache: Vec<EdgeCacheEntry>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeCacheEntry {
+    pub path: String,
+    pub ttl: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_while_revalidate: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default, Clone)]
