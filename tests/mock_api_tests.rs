@@ -10173,3 +10173,79 @@ fn test_email_domains_remove_in_json_mode_needs_yes() {
         .stdout(predicate::str::contains(r#""removed":"papers.example""#));
     removed.assert();
 }
+
+fn mock_postgres_service(server: &mut Server) -> Mock {
+    server
+        .mock(
+            "GET",
+            format!("/v1/apps/{TEST_APP_ID}/managed-services").as_str(),
+        )
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"managed_services":[{"id":"ms-pg-1","app_id":"app-uuid-1234","type":"postgres","name":"default","status":"ready","env_var_keys":["DATABASE_URL"],"created_at":null,"updated_at":null}],"total":1}"#)
+        .create()
+}
+
+#[test]
+fn db_restore_new_makes_a_copy_and_redacts_its_url_in_json() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let _pg = mock_postgres_service(&mut server);
+    let copy = server
+        .mock(
+            "POST",
+            format!("/v1/apps/{TEST_APP_ID}/managed-services/ms-pg-1/postgres/copies").as_str(),
+        )
+        .match_body(Matcher::JsonString(
+            r#"{"env":"prod","to":"2026-12-07T08:00:00Z"}"#.into(),
+        ))
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"id":"copy-1","env":"prod","restored_to":"2026-12-07T08:00:00Z","created_at":"2026-12-07T09:00:00Z","expires_at":"2026-12-14T09:00:00Z","database_url":"postgresql://app:hunter2@db.example/app"}"#)
+        .create();
+
+    floo()
+        .args([
+            "--json",
+            "db",
+            "restore",
+            "--new",
+            "--env",
+            "prod",
+            "--to",
+            "2026-12-07T08:00:00Z",
+            "--app",
+            TEST_APP_NAME,
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""id":"copy-1""#))
+        .stdout(predicate::str::contains("hunter2").not());
+    copy.assert();
+}
+
+#[test]
+fn db_copies_list_returns_the_copies_json() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let _pg = mock_postgres_service(&mut server);
+    let _list = server
+        .mock(
+            "GET",
+            format!("/v1/apps/{TEST_APP_ID}/managed-services/ms-pg-1/postgres/copies").as_str(),
+        )
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"copies":[{"id":"copy-1","env":"prod","restored_to":"2026-12-07T08:00:00Z","created_at":"2026-12-07T09:00:00Z","expires_at":"2026-12-14T09:00:00Z"}]}"#)
+        .create();
+
+    floo()
+        .args(["--json", "db", "copies", "list", "--app", TEST_APP_NAME])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""id":"copy-1""#));
+}
