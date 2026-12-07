@@ -282,6 +282,46 @@ pub struct AppCostBreakdownResponse {
     pub managed_resources: Vec<ManagedResourceCostBreakdown>,
     #[serde(default)]
     pub unattributed_cost_usd: f64,
+    /// The app's sandboxes: billed on the org's Sandboxes line, not in `total_cost_usd`.
+    #[serde(default)]
+    pub sandboxes: Vec<SandboxCostBreakdown>,
+    #[serde(default)]
+    pub sandboxes_cost_usd: f64,
+}
+
+/// What one sandbox's machine billed in a window, from the ledger rows that name it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SandboxCostBreakdown {
+    pub sandbox_id: String,
+    pub app_id: Option<String>,
+    pub app_name: Option<String>,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub tags: BTreeMap<String, String>,
+    pub created_at: Option<String>,
+    pub first_metered_at: String,
+    pub last_metered_at: String,
+    pub lines: Vec<CostLine>,
+    pub total_cost_usd: f64,
+}
+
+/// The Sandboxes line's rows that name no sandbox (workspace storage, older segments).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnallocatedSandboxCost {
+    pub lines: Vec<CostLine>,
+    pub total_cost_usd: f64,
+}
+
+/// The org's sandboxes' costs in a window: the billing export by sandbox ID.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SandboxCostsResponse {
+    pub period: CostBreakdownPeriod,
+    pub currency: String,
+    pub status: String,
+    pub settled_at: String,
+    pub sandboxes: Vec<SandboxCostBreakdown>,
+    pub unallocated: Option<UnallocatedSandboxCost>,
+    pub total_cost_usd: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

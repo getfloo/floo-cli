@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, process};
 
 use crate::api_types::{
     CostLine, PaygoActivation, PaygoBalanceResponse, PaygoBindingAuthority, PaygoSpendState,
-    ResourceCost, SpendCapPolicy,
+    ResourceCost, SandboxCostBreakdown, SpendCapPolicy,
 };
 use crate::errors::ErrorCode;
 use crate::output;
@@ -582,6 +582,88 @@ pub fn cost_breakdown(app: Option<&str>, period: &str) {
         "  Unattributed cost: {}",
         format_money(breakdown.unattributed_cost_usd, MoneyFormat::Total)
     );
+    if !breakdown.sandboxes.is_empty() {
+        eprintln!(
+            "  Sandboxes (billed on the org's Sandboxes line, not in the total): {}",
+            format_money(breakdown.sandboxes_cost_usd, MoneyFormat::Line)
+        );
+        render_sandbox_costs(&breakdown.sandboxes);
+    }
+}
+
+/// Export the API's per-sandbox costs, read from the same ledger as every other charge.
+pub fn sandboxes(
+    since: Option<&str>,
+    until: Option<&str>,
+    sandbox_ids: &[String],
+    app: Option<&str>,
+) {
+    super::require_auth();
+    let client = super::init_client(None);
+    let app_id = app.map(|name| super::resolve_app_or_exit(&client, name).id);
+    let mut query: Vec<(&str, &str)> = Vec::new();
+    query.extend(since.map(|value| ("since", value)));
+    query.extend(until.map(|value| ("until", value)));
+    query.extend(sandbox_ids.iter().map(|id| ("sandbox_id", id.as_str())));
+    query.extend(app_id.as_deref().map(|id| ("app_id", id)));
+    let costs = match client.get_sandbox_costs(&query) {
+        Ok(c) => c,
+        Err(e) => {
+            output::error(&e.message, &ErrorCode::from_api(&e.code), None);
+            process::exit(1);
+        }
+    };
+    if output::is_json_mode() {
+        output::success("", Some(output::to_value(&costs)));
+        return;
+    }
+    eprintln!("  Sandboxes ({}, {})", costs.period.label, costs.status);
+    eprintln!(
+        "  Total: {} {}",
+        format_money(costs.total_cost_usd, MoneyFormat::Line),
+        costs.currency
+    );
+    if costs.status == "provisional" {
+        eprintln!(
+            "  Hosts may still report usage for this window until {}.",
+            costs.settled_at
+        );
+    }
+    if costs.sandboxes.is_empty() {
+        eprintln!("  No sandbox usage in this window.");
+    }
+    render_sandbox_costs(&costs.sandboxes);
+    if let Some(unallocated) = &costs.unallocated {
+        eprintln!(
+            "  Unallocated (names no sandbox): {}",
+            format_money(unallocated.total_cost_usd, MoneyFormat::Line)
+        );
+        render_cost_lines(&unallocated.lines);
+    }
+}
+
+fn render_sandbox_costs(sandboxes: &[SandboxCostBreakdown]) {
+    for sandbox in sandboxes {
+        let named: Vec<&str> = [sandbox.app_name.as_deref(), sandbox.name.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        eprintln!(
+            "  {} [{}] — {}",
+            sandbox.sandbox_id,
+            if named.is_empty() {
+                "deleted".into()
+            } else {
+                named.join(", ")
+            },
+            format_money(sandbox.total_cost_usd, MoneyFormat::Line)
+        );
+        eprintln!(
+            "    Metered: {} to {}",
+            sandbox.first_metered_at, sandbox.last_metered_at
+        );
+        render_cost_lines(&sandbox.lines);
+    }
 }
 
 enum MoneyFormat {
