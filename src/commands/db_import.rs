@@ -17,8 +17,12 @@ use super::db::{connection, exit_with, read_database_url, PG_DUMP_INSTALL_HINT};
 use crate::errors::{ErrorCode, FlooError};
 use crate::output;
 
-/// Every archive pg_dump writes (custom and tar) starts with these bytes.
+/// A custom-format archive starts with these bytes.
 const ARCHIVE_MAGIC: &[u8] = b"PGDMP";
+/// A tar-format archive is a tar file: its first member, `toc.dat`, holds the
+/// archive header, and the tar header carries this magic at byte 257.
+const TAR_MAGIC: &[u8] = b"ustar";
+const TAR_MAGIC_AT: usize = 257;
 
 /// Moves each sequence owned by a column (`serial` or identity) past the
 /// highest value in that column, when the column holds a higher value than
@@ -79,10 +83,12 @@ fn dump_format(file: &Path) -> io::Result<DumpFormat> {
     if file.is_dir() {
         return Ok(DumpFormat::Archive);
     }
-    let mut head = [0u8; 5];
-    let mut f = std::fs::File::open(file)?;
-    let read = f.read(&mut head)?;
-    Ok(if head[..read] == *ARCHIVE_MAGIC {
+    let mut head = Vec::with_capacity(TAR_MAGIC_AT + TAR_MAGIC.len());
+    std::fs::File::open(file)?
+        .take((TAR_MAGIC_AT + TAR_MAGIC.len()) as u64)
+        .read_to_end(&mut head)?;
+    let tar = head.get(TAR_MAGIC_AT..) == Some(TAR_MAGIC);
+    Ok(if head.starts_with(ARCHIVE_MAGIC) || tar {
         DumpFormat::Archive
     } else {
         DumpFormat::Plain
@@ -106,14 +112,120 @@ fn is_owner_or_grant(line: &[u8]) -> bool {
             || line.starts_with(b"ALTER DEFAULT PRIVILEGES "))
 }
 
+/// Where a line of SQL starts: at the top level or inside something that
+/// runs on across lines, where a line that looks like a statement is data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Lexed {
+    /// Top level. `open` is true inside a statement not yet ended by `;`.
+    Top { open: bool },
+    /// A '...' string; `escapes` for an E'...' string, where `\` escapes.
+    Quoted { escapes: bool },
+    /// A "..." identifier.
+    Ident,
+    /// A $tag$...$tag$ string, holding its tag.
+    Dollar(Vec<u8>),
+    /// A block comment, holding its nesting depth.
+    Comment(usize),
+    /// `COPY ... FROM stdin` data, up to a `\.` line.
+    CopyData,
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// The `$tag$` that opens a dollar-quoted string at `line[i]`, if one does.
+fn dollar_tag(line: &[u8], i: usize) -> Option<Vec<u8>> {
+    if i > 0 && is_ident_byte(line[i - 1]) {
+        return None;
+    }
+    let rest = &line[i + 1..];
+    let len = rest.iter().position(|&b| !is_ident_byte(b))?;
+    let tag_ok = len == 0 || !rest[0].is_ascii_digit();
+    (tag_ok && rest[len] == b'$').then(|| line[i..i + len + 2].to_vec())
+}
+
+/// The state after one line, scanning it from `state`. Follows Postgres's
+/// lexer only as far as telling data from statements: strings, quoted
+/// identifiers, dollar quotes, nested block comments and line comments.
+fn lex_line(mut state: Lexed, line: &[u8]) -> Lexed {
+    let mut i = 0;
+    while i < line.len() {
+        let b = line[i];
+        let next = line.get(i + 1).copied();
+        match &mut state {
+            Lexed::Top { open } => match b {
+                b'-' if next == Some(b'-') => break,
+                b'/' if next == Some(b'*') => {
+                    state = Lexed::Comment(1);
+                    i += 1;
+                }
+                b'\'' => {
+                    let e = i > 0 && matches!(line[i - 1], b'E' | b'e');
+                    let word = i > 1 && is_ident_byte(line[i - 2]);
+                    *open = true;
+                    state = Lexed::Quoted {
+                        escapes: e && !word,
+                    };
+                }
+                b'"' => state = Lexed::Ident,
+                b'$' => match dollar_tag(line, i) {
+                    Some(tag) => {
+                        i += tag.len() - 1;
+                        state = Lexed::Dollar(tag);
+                    }
+                    None => *open = true,
+                },
+                b';' => *open = false,
+                b if b.is_ascii_whitespace() => {}
+                _ => *open = true,
+            },
+            Lexed::Quoted { escapes } => match b {
+                b'\\' if *escapes => i += 1,
+                b'\'' if next == Some(b'\'') => i += 1,
+                b'\'' => state = Lexed::Top { open: true },
+                _ => {}
+            },
+            Lexed::Ident => match b {
+                b'"' if next == Some(b'"') => i += 1,
+                b'"' => state = Lexed::Top { open: true },
+                _ => {}
+            },
+            Lexed::Dollar(tag) => {
+                if line[i..].starts_with(tag) {
+                    i += tag.len() - 1;
+                    state = Lexed::Top { open: true };
+                }
+            }
+            Lexed::Comment(depth) => {
+                if b == b'/' && next == Some(b'*') {
+                    *depth += 1;
+                    i += 1;
+                } else if b == b'*' && next == Some(b'/') {
+                    *depth -= 1;
+                    i += 1;
+                    if *depth == 0 {
+                        state = Lexed::Top { open: false };
+                    }
+                }
+            }
+            Lexed::CopyData => break,
+        }
+        i += 1;
+    }
+    state
+}
+
 /// Copy a plain dump to psql with its owner and grant statements blanked,
-/// outside `COPY ... FROM stdin` data, then the sequence step. A blanked
-/// statement becomes an empty line, so the line numbers in psql's errors are
-/// still the file's. Returns how many statements were blanked.
+/// then the sequence step. Only a whole statement on a line that starts at
+/// the top level is blanked, never a line inside a string, a function body,
+/// a comment or `COPY ... FROM stdin` data. A blanked statement becomes an
+/// empty line, so the line numbers in psql's errors are still the file's.
+/// Returns how many statements were blanked.
 fn copy_plain_dump(src: impl BufRead, mut dst: impl Write) -> io::Result<usize> {
     let mut src = src;
     let mut line = Vec::new();
-    let mut in_copy = false;
+    let mut state = Lexed::Top { open: false };
     let mut skipped = 0;
     loop {
         line.clear();
@@ -121,14 +233,21 @@ fn copy_plain_dump(src: impl BufRead, mut dst: impl Write) -> io::Result<usize> 
             break;
         }
         let body = trim_eol(&line);
-        if in_copy {
-            in_copy = body != b"\\.";
-        } else if body.starts_with(b"COPY ") && body.ends_with(b" FROM stdin;") {
-            in_copy = true;
-        } else if is_owner_or_grant(body) {
+        let at_statement_start = state == Lexed::Top { open: false };
+        if state == Lexed::CopyData {
+            if body == b"\\." {
+                state = Lexed::Top { open: false };
+            }
+        } else if at_statement_start && is_owner_or_grant(body) {
             skipped += 1;
             dst.write_all(b"\n")?;
             continue;
+        } else {
+            state = lex_line(state, body);
+            let copy = body.starts_with(b"COPY ") && body.ends_with(b" FROM stdin;");
+            if at_statement_start && copy && state == (Lexed::Top { open: false }) {
+                state = Lexed::CopyData;
+            }
         }
         dst.write_all(&line)?;
     }
@@ -482,6 +601,32 @@ mod tests {
     }
 
     #[test]
+    fn test_plain_dump_keeps_grant_lines_inside_strings_bodies_and_comments() {
+        let dump = "INSERT INTO notes VALUES ('first line\n\
+                    GRANT ALL ON TABLE x TO y;\n\
+                    last');\n\
+                    CREATE FUNCTION f() RETURNS void AS $body$\n\
+                    GRANT ALL ON TABLE x TO y;\n\
+                    $body$ LANGUAGE sql;\n\
+                    INSERT INTO notes VALUES (E'it\\'s\n\
+                    GRANT ALL ON TABLE x TO y;\n\
+                    ');\n\
+                    /* a /* nested */\n\
+                    GRANT ALL ON TABLE x TO y;\n\
+                    */\n\
+                    SELECT 1, \"odd'name\";\n\
+                    GRANT ALL ON TABLE x TO y;\n";
+        let (body, skipped) = filtered(dump);
+        assert_eq!(skipped, 1, "{body}");
+        assert_eq!(
+            body.matches("GRANT ALL ON TABLE x TO y;").count(),
+            4,
+            "{body}"
+        );
+        assert!(body.ends_with("SELECT 1, \"odd'name\";\n\n\n"), "{body}");
+    }
+
+    #[test]
     fn test_dump_format_reads_the_archive_magic() {
         let dir = tempfile::tempdir().unwrap();
         let plain = dir.path().join("a.sql");
@@ -491,6 +636,12 @@ mod tests {
         assert_eq!(dump_format(&plain).unwrap(), DumpFormat::Plain);
         assert_eq!(dump_format(&archive).unwrap(), DumpFormat::Archive);
         assert_eq!(dump_format(dir.path()).unwrap(), DumpFormat::Archive);
+        let mut tar = b"toc.dat".to_vec();
+        tar.resize(TAR_MAGIC_AT, 0);
+        tar.extend_from_slice(b"ustar\x0000");
+        let tar_file = dir.path().join("a.tar");
+        std::fs::write(&tar_file, tar).unwrap();
+        assert_eq!(dump_format(&tar_file).unwrap(), DumpFormat::Archive);
     }
 
     #[test]
