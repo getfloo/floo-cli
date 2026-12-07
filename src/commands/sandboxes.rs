@@ -4,6 +4,8 @@
 
 use std::io::{Read, Write};
 use std::process;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 
@@ -347,7 +349,8 @@ pub fn tag(sandbox_id: &str, pairs: &[String], clear: bool) {
             })
             .collect()
     };
-    let result = call(|client| client.set_sandbox_tags(sandbox_id, &Value::Object(tags)));
+    let body = Value::Object(tags);
+    let result = call(|client| client.set_sandbox_tags(sandbox_id, &body));
     output::success(&format!("Tagged {sandbox_id}."), Some(result));
 }
 
@@ -401,15 +404,37 @@ pub fn terminate(sandbox_id: &str, confirmed: bool) {
     );
 }
 
-/// Run one call, exiting with the API's error on failure.
-fn call(request: impl FnOnce(&FlooClient) -> Result<Value, FlooApiError>) -> Value {
+/// What floo answers while the sandbox's host restarts for a release: the call was
+/// not made, so making it again is safe, as the SDKs do.
+const RESTARTING: &str = "SANDBOX_HOST_RESTARTING";
+/// How long a call is made again while its host restarts, as long as the SDKs wait.
+const RESTART_WAIT: Duration = Duration::from_secs(300);
+const RESTART_PAUSE: Duration = Duration::from_secs(1);
+
+/// Run one call, exiting with the API's error on failure. A call floo did not make
+/// because the host restarts is made again until `RESTART_WAIT` has passed.
+fn call(request: impl Fn(&FlooClient) -> Result<Value, FlooApiError>) -> Value {
     super::require_auth();
     let client = super::init_client(None);
-    match request(&client) {
-        Ok(value) => value,
-        Err(e) => {
-            output::error(&e.message, &ErrorCode::from_api(&e.code), None);
-            process::exit(1);
+    let until = Instant::now() + RESTART_WAIT;
+    let mut told = false;
+    loop {
+        match request(&client) {
+            Ok(value) => return value,
+            Err(e) if e.code == RESTARTING && Instant::now() < until => {
+                if !told && !output::is_json_mode() {
+                    output::info(
+                        "The sandbox's host is restarting for a release. Trying again.",
+                        None,
+                    );
+                    told = true;
+                }
+                thread::sleep(RESTART_PAUSE);
+            }
+            Err(e) => {
+                output::error(&e.message, &ErrorCode::from_api(&e.code), None);
+                process::exit(1);
+            }
         }
     }
 }
