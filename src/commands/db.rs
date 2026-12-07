@@ -6,6 +6,7 @@ use percent_encoding::percent_decode_str;
 use serde_json::Value;
 use url::Url;
 
+use crate::api_client::FlooClient;
 use crate::api_types::ManagedServiceSummary;
 use crate::errors::{ErrorCode, FlooError};
 use crate::output;
@@ -254,27 +255,22 @@ pub fn schema(app_flag: Option<&str>) {
     }
 }
 
-const PG_DUMP_INSTALL_HINT: &str = "Install the PostgreSQL 17+ client tools: \
+pub(super) const PG_DUMP_INSTALL_HINT: &str = "Install the PostgreSQL 17+ client tools: \
 macOS `brew install libpq && brew link --force libpq`, Debian/Ubuntu `apt install postgresql-client-17`, \
 or https://www.postgresql.org/download/";
 
-/// The `pg_dump` command line for one dump. The password travels in
-/// `PGPASSWORD`, never in `args`, so it does not show up in `ps`.
+/// A Postgres connection URL with its password taken out, so the URL can go
+/// in a client's argv while the password travels in `PGPASSWORD` and never
+/// shows up in `ps`.
 #[derive(Debug)]
-struct PgDumpInvocation {
-    args: Vec<String>,
-    password: String,
+pub(super) struct Connection {
+    pub(super) url: String,
+    pub(super) password: String,
 }
 
-/// Build the `pg_dump` invocation from the environment's `DATABASE_URL`.
-///
-/// `--no-owner --no-privileges` keep the dump restorable into any Postgres:
-/// the managed role is named `app`, which the destination will not have.
-fn pg_dump_invocation(
-    database_url: &str,
-    file: &Path,
-    format: &str,
-) -> Result<PgDumpInvocation, FlooError> {
+/// Split the environment's `DATABASE_URL` into a password-free URL and the
+/// password.
+pub(super) fn connection(database_url: &str) -> Result<Connection, FlooError> {
     let invalid = || {
         FlooError::new(
             ErrorCode::Other("INVALID_DATABASE_URL".to_string()),
@@ -315,6 +311,29 @@ fn pg_dump_invocation(
     };
     url.set_password(None).map_err(|_| invalid())?;
     url.set_query((!kept.is_empty()).then(|| kept.join("&")).as_deref());
+    Ok(Connection {
+        url: url.to_string(),
+        password,
+    })
+}
+
+/// The `pg_dump` command line for one dump.
+#[derive(Debug)]
+struct PgDumpInvocation {
+    args: Vec<String>,
+    password: String,
+}
+
+/// Build the `pg_dump` invocation from the environment's `DATABASE_URL`.
+///
+/// `--no-owner --no-privileges` keep the dump restorable into any Postgres:
+/// the managed role is named `app`, which the destination will not have.
+fn pg_dump_invocation(
+    database_url: &str,
+    file: &Path,
+    format: &str,
+) -> Result<PgDumpInvocation, FlooError> {
+    let Connection { url, password } = connection(database_url)?;
     let format_flag = if format == "custom" { "c" } else { "p" };
     Ok(PgDumpInvocation {
         args: vec![
@@ -357,9 +376,32 @@ fn pg_dump_failure(stderr: &str) -> FlooError {
     )
 }
 
-fn exit_with(e: &FlooError) -> ! {
+pub(super) fn exit_with(e: &FlooError) -> ! {
     output::error(&e.message, &e.code, e.suggestion.as_deref());
     process::exit(1);
+}
+
+/// The environment's `DATABASE_URL`, or an exit naming the environment when
+/// it has none. `verb` says what there is no database to do.
+pub(super) fn read_database_url(
+    client: &FlooClient,
+    app_id: &str,
+    app_name: &str,
+    environment: &str,
+    verb: &str,
+) -> String {
+    match client.get_env_var(app_id, "DATABASE_URL", None, environment) {
+        Ok(var) => var.value.unwrap_or_default(),
+        Err(e) if e.code == "ENV_VAR_NOT_FOUND" => exit_with(&FlooError::with_suggestion(
+            ErrorCode::Other("DATABASE_NOT_FOUND".to_string()),
+            format!("'{app_name}' has no DATABASE_URL in {environment}, so there is no database to {verb}."),
+            format!("Run `floo env list --app {app_name} --env {environment}` to see what is set."),
+        )),
+        Err(e) => {
+            output::error(&e.message, &ErrorCode::from_api(&e.code), None);
+            process::exit(1);
+        }
+    }
 }
 
 pub fn dump(app_flag: Option<&str>, environment: &str, file: &Path, format: &str) {
@@ -377,18 +419,7 @@ pub fn dump(app_flag: Option<&str>, environment: &str, file: &Path, format: &str
     let client = super::init_client(None);
     let (app_id, app_name) = super::resolve_app_from_config(&client, app_flag);
 
-    let database_url = match client.get_env_var(&app_id, "DATABASE_URL", None, environment) {
-        Ok(var) => var.value.unwrap_or_default(),
-        Err(e) if e.code == "ENV_VAR_NOT_FOUND" => exit_with(&FlooError::with_suggestion(
-            ErrorCode::Other("DATABASE_NOT_FOUND".to_string()),
-            format!("'{app_name}' has no DATABASE_URL in {environment}, so there is no database to dump."),
-            format!("Run `floo env list --app {app_name} --env {environment}` to see what is set."),
-        )),
-        Err(e) => {
-            output::error(&e.message, &ErrorCode::from_api(&e.code), None);
-            process::exit(1);
-        }
-    };
+    let database_url = read_database_url(&client, &app_id, &app_name, environment, "dump");
 
     // Write to a uniquely named temp file next to the target and rename it on
     // success, so a failed dump never leaves a truncated file that looks

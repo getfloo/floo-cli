@@ -9698,6 +9698,148 @@ fn test_db_dump_without_database_url_names_the_env() {
     assert!(!bin.path().join("pg_dump.log").exists());
 }
 
+/// A fake `psql` on PATH. `--version` prints a version; a run logs its
+/// arguments, PGPASSWORD and stdin next to itself, prints `stderr` and exits
+/// with `exit_code`. Only shell builtins: PATH holds nothing else.
+#[cfg(unix)]
+fn fake_psql(dir: &std::path::Path, stderr: &str, exit_code: i32) {
+    use std::os::unix::fs::PermissionsExt;
+    let log = dir.join("psql.log");
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "psql (PostgreSQL) 17.2"; exit 0; fi
+printf 'PGPASSWORD=%s\n' "$PGPASSWORD" > "{log}"
+for a in "$@"; do printf 'ARG=%s\n' "$a" >> "{log}"; done
+while IFS= read -r l; do printf '%s\n' "$l"; done > "{log}.stdin"
+printf '%s' "{stderr}" >&2
+exit {exit_code}
+"#,
+        log = log.display(),
+    );
+    let path = dir.join("psql");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn test_db_import_loads_one_transaction_with_password_in_env_only() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let get = mock_dump_database_url(
+        &mut server,
+        "prod",
+        200,
+        &format!(r#"{{"key":"DATABASE_URL","value":"{DUMP_DATABASE_URL}"}}"#),
+    );
+    let bin = TempDir::new().unwrap();
+    fake_psql(
+        bin.path(),
+        "psql:<stdin>:9: NOTICE:  floo-sequence-set public.users_id_seq 42\n",
+        0,
+    );
+    let dump = home.path().join("app.sql");
+    std::fs::write(
+        &dump,
+        "CREATE TABLE users (id serial);\nALTER TABLE users OWNER TO postgres;\n",
+    )
+    .unwrap();
+
+    floo()
+        .args(["--json", "db", "import"])
+        .arg(&dump)
+        .args(["--app", TEST_APP_NAME, "--env", "prod", "--yes"])
+        .env("HOME", home.path())
+        .env("PATH", bin.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            r#""skipped_owner_and_grant_statements":1"#,
+        ))
+        .stdout(predicate::str::contains(
+            r#"{"sequence":"public.users_id_seq","value":"42"}"#,
+        ))
+        .stdout(predicate::str::contains("dump-pw-123").not());
+    get.assert();
+
+    let log = std::fs::read_to_string(bin.path().join("psql.log")).unwrap();
+    assert!(log.contains("PGPASSWORD=dump-pw-123\n"), "{log}");
+    let args: Vec<&str> = log.lines().filter(|l| l.starts_with("ARG=")).collect();
+    assert!(args.iter().all(|a| !a.contains("dump-pw-123")), "{log}");
+    assert!(args.contains(&"ARG=--single-transaction"), "{log}");
+    assert!(args.contains(&"ARG=--set=ON_ERROR_STOP=1"), "{log}");
+    let stdin = std::fs::read_to_string(bin.path().join("psql.log.stdin")).unwrap();
+    assert!(
+        stdin.starts_with("CREATE TABLE users (id serial);\n\n"),
+        "{stdin}"
+    );
+    assert!(stdin.contains("setval(r.seq, top, true)"), "{stdin}");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_db_import_failure_says_nothing_was_imported_and_names_the_line() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let _get = mock_dump_database_url(
+        &mut server,
+        "dev",
+        200,
+        &format!(r#"{{"key":"DATABASE_URL","value":"{DUMP_DATABASE_URL}"}}"#),
+    );
+    let bin = TempDir::new().unwrap();
+    fake_psql(
+        bin.path(),
+        "psql:<stdin>:12: ERROR:  relation \\\"users\\\" already exists\n",
+        3,
+    );
+    let dump = home.path().join("app.sql");
+    std::fs::write(&dump, "CREATE TABLE users (id serial);\n").unwrap();
+
+    floo()
+        .args(["--json", "db", "import"])
+        .arg(&dump)
+        .args(["--app", TEST_APP_NAME, "--yes"])
+        .env("HOME", home.path())
+        .env("PATH", bin.path())
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("DB_IMPORT_FAILED"))
+        .stdout(predicate::str::contains("nothing was imported"))
+        .stdout(predicate::str::contains("app.sql:12"))
+        .stdout(predicate::str::contains("--data-only"));
+}
+
+#[test]
+fn test_db_import_without_psql_fails_before_reading_credentials() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let get = server
+        .mock(
+            "GET",
+            format!("/v1/apps/{TEST_APP_ID}/env/DATABASE_URL").as_str(),
+        )
+        .match_query(Matcher::Any)
+        .expect(0)
+        .create();
+    let empty = TempDir::new().unwrap();
+    let dump = home.path().join("app.sql");
+    std::fs::write(&dump, "SELECT 1;\n").unwrap();
+
+    floo()
+        .args(["--json", "db", "import"])
+        .arg(&dump)
+        .args(["--app", TEST_APP_NAME, "--yes"])
+        .env("HOME", home.path())
+        .env("PATH", empty.path())
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("PSQL_NOT_FOUND"));
+    get.assert();
+}
+
 /// Config whose key came from `floo auth login` in the browser, or was pasted.
 fn setup_signed_in_config(server: &Server, browser_login: bool) -> TempDir {
     let home = TempDir::new().unwrap();
