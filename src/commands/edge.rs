@@ -3,7 +3,7 @@ use std::process;
 
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 
-use crate::api_types::{EdgePolicyRule, EdgeRoute};
+use crate::api_types::{EdgeCacheResponse, EdgePolicyRule, EdgeRoute};
 use crate::errors::ErrorCode;
 use crate::output;
 
@@ -76,6 +76,61 @@ fn policy_label(route: &EdgeRoute) -> String {
         (false, Some(scope)) => format!("{}:{scope}", route.access_mode),
         (false, None) => route.access_mode.clone(),
     }
+}
+
+pub fn cache(app: Option<&str>) {
+    super::require_auth();
+    let client = super::init_client(None);
+    let (app_id, app_name) = super::resolve_app_from_config(&client, app);
+
+    let response = match client.get_edge_cache(&app_id) {
+        Ok(r) => r,
+        Err(e) => {
+            output::error(&e.message, &ErrorCode::from_api(&e.code), None);
+            process::exit(1);
+        }
+    };
+
+    if output::is_json_mode() {
+        output::success(
+            &format!("Edge cache rules for {app_name}."),
+            Some(output::to_value(&response)),
+        );
+        return;
+    }
+
+    let rows = cache_rows(&response);
+    if rows.is_empty() {
+        output::info(
+            &format!(
+                "{app_name} caches nothing at the edge. Add [[edge.cache]] rules to floo.app.toml and deploy."
+            ),
+            None,
+        );
+        return;
+    }
+    output::table(
+        &["Env", "Path", "TTL (s)", "Stale while revalidate (s)"],
+        &rows,
+        Some(output::to_value(&response)),
+    );
+}
+
+fn cache_rows(response: &EdgeCacheResponse) -> Vec<Vec<String>> {
+    response
+        .envs
+        .iter()
+        .flat_map(|env| {
+            env.rules.iter().map(|rule| {
+                vec![
+                    env.env_slug.clone(),
+                    rule.path.clone(),
+                    rule.ttl.to_string(),
+                    rule.stale_while_revalidate.to_string(),
+                ]
+            })
+        })
+        .collect()
 }
 
 // --- Edge policy (#1358): the app+environment IP/CIDR firewall ---

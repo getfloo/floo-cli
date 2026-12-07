@@ -597,6 +597,25 @@ pub struct EdgeRouteListResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EdgeCacheRule {
+    pub path: String,
+    pub ttl: u64,
+    pub stale_while_revalidate: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EdgeCacheEnvironment {
+    pub env: String,
+    pub env_slug: String,
+    pub rules: Vec<EdgeCacheRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EdgeCacheResponse {
+    pub envs: Vec<EdgeCacheEnvironment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EdgePolicyRule {
     pub action: String,
     pub cidr: String,

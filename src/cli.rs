@@ -1434,6 +1434,24 @@ pub enum EdgeCommands {
     /// Manage the app's IP/CIDR firewall (edge policy).
     #[command(subcommand)]
     Policy(EdgePolicyCommands),
+
+    /// Show which paths floo's edge caches, per environment.
+    #[command(after_help = "Examples:
+  floo edge cache
+  floo edge cache --app my-app --json
+
+Shows the [[edge.cache]] rules the last deploy applied to dev and prod: each
+path, its ttl and its stale-while-revalidate window, in seconds. A matching
+response is served from the edge until its ttl passes, and every deploy clears
+the environment's cached pages.
+
+Rules are configured in floo.app.toml under [[edge.cache]] and applied on
+deploy; this command is read-only. See 'floo docs edge-cache'.")]
+    Cache {
+        /// App name or ID (reads from config if omitted).
+        #[arg(short, long)]
+        app: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2942,6 +2960,7 @@ pub fn run() {
                     commands::edge::policy_check(&ip, app.as_deref(), &env)
                 }
             },
+            EdgeCommands::Cache { app } => commands::edge::cache(app.as_deref()),
         },
 
         Commands::Storage(sub) => match sub {

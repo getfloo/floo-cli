@@ -640,6 +640,11 @@ impl FlooClient {
         self.handle_response(resp)
     }
 
+    pub fn get_edge_cache(&self, app_id: &str) -> Result<EdgeCacheResponse, FlooApiError> {
+        let resp = self.get(&format!("/v1/apps/{app_id}/edge/cache"))?;
+        self.handle_response(resp)
+    }
+
     pub fn get_edge_policy(&self, app_id: &str, env: &str) -> Result<EdgePolicyData, FlooApiError> {
         let resp = self.get(&format!("/v1/apps/{app_id}/envs/{env}/edge-policy"))?;
         self.handle_response(resp)

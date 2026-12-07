@@ -111,6 +111,12 @@ pub(crate) const TOPICS: &[Topic] = &[
         path: "cli/edge",
     },
     Topic {
+        name: "edge-cache",
+        summary: "Cache app pages and assets at floo's edge with [[edge.cache]]",
+        aliases: &["cache", "cdn"],
+        path: "guides/edge-cache",
+    },
+    Topic {
         name: "egress",
         summary: "Outbound networking, the stable outbound IP, and private networks",
         aliases: EGRESS_ALIASES,
