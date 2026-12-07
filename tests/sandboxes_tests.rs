@@ -466,3 +466,40 @@ fn ls_shows_each_entry_with_directories_marked() {
         .stderr(predicate::str::contains("src/"))
         .stderr(predicate::str::contains("app.py"));
 }
+
+#[test]
+fn a_call_floo_did_not_make_while_the_host_restarts_is_made_again() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let path = format!("/v1/orgs/sandboxes/{SANDBOX}/files");
+    let restarting = server
+        .mock("GET", path.as_str())
+        .match_query(Matcher::Any)
+        .with_status(503)
+        .with_header("content-type", "application/json")
+        .with_body(
+            r#"{"detail":{"code":"SANDBOX_HOST_RESTARTING","message":"The sandbox's host is restarting for a release. The call was not made."}}"#,
+        )
+        .expect(1)
+        .create();
+    let listed = server
+        .mock("GET", path.as_str())
+        .match_query(Matcher::Any)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"files":[{"name":"notes.txt","type":"file","size":5}]}"#)
+        .expect(1)
+        .create();
+
+    floo()
+        .args(["sandboxes", "ls", SANDBOX, "/work"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "restarting for a release. Trying again",
+        ))
+        .stderr(predicate::str::contains("notes.txt"));
+    restarting.assert();
+    listed.assert();
+}
