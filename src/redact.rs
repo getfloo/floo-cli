@@ -696,6 +696,46 @@ mod snapshots {
         );
     }
 
+    /// `floo billing sandboxes --json` and `floo billing cost-breakdown --json`: a
+    /// sandbox's name and tags are the caller's own strings, set by its program, and a
+    /// program can put a credential in either.
+    #[test]
+    fn floo_billing_sandbox_costs_payload_redacted() {
+        let _g = lock_default_redact();
+        let sandbox = json!({
+            "sandbox_id": "sb-aaaaaaaaaaaaaaaaaaaaaa",
+            "app_id": null,
+            "app_name": "agents",
+            "name": "job postgres://app:postgres-backed-pass-bd7fb@db:5432/app",
+            "tags": {
+                "run": "42",
+                "token": "redis-token-9e13-rotate-me",
+                "API_KEY": "floo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "note": "uses AKIAIOSFODNN7EXAMPLE"
+            },
+            "created_at": null,
+            "first_metered_at": "2026-12-07T10:01:02Z",
+            "last_metered_at": "2026-12-07T10:08:10Z",
+            "lines": [],
+            "total_cost_usd": 0.0042
+        });
+        for data in [
+            json!({"status": "settled", "sandboxes": [sandbox.clone()], "total_cost_usd": 0.0042}),
+            json!({"app_id": "app-1", "total_cost_usd": 0.0, "sandboxes": [sandbox.clone()]}),
+        ] {
+            let out = through_print_json(json!({"success": true, "data": data}));
+            let leaks = collect_leaks(&out);
+            assert!(leaks.is_empty(), "leaks survived redaction: {leaks:?}");
+            assert_eq!(out["contains_secrets"], true);
+            let tags = &out["data"]["sandboxes"][0]["tags"];
+            assert_eq!(tags["run"], "42", "a plain tag must remain");
+            assert_eq!(
+                out["data"]["sandboxes"][0]["sandbox_id"],
+                "sb-aaaaaaaaaaaaaaaaaaaaaa"
+            );
+        }
+    }
+
     /// `floo events diff --json`: a fix's patches, the agent's diagnosis and
     /// its reproduction quote the app's own code, logs and requests, any of
     /// which can carry a credential.
