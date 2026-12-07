@@ -612,7 +612,7 @@ pub struct EdgeCacheEnvironment {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EdgeCacheResponse {
-    pub environments: Vec<EdgeCacheEnvironment>,
+    pub envs: Vec<EdgeCacheEnvironment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

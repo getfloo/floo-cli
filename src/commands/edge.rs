@@ -118,7 +118,7 @@ pub fn cache(app: Option<&str>) {
 
 fn cache_rows(response: &EdgeCacheResponse) -> Vec<Vec<String>> {
     response
-        .environments
+        .envs
         .iter()
         .flat_map(|env| {
             env.rules.iter().map(|rule| {

@@ -4340,7 +4340,7 @@ fn test_edge_cache_lists_each_environment_rule() {
         .with_status(200)
         .with_header("content-type", "application/json")
         .with_body(
-            r#"{"environments":[{"env":"dev","env_slug":"dev","rules":[{"path":"/papers/*","ttl":300,"stale_while_revalidate":3600}]},{"env":"prod","env_slug":"prod","rules":[]}]}"#,
+            r#"{"envs":[{"env":"dev","env_slug":"dev","rules":[{"path":"/papers/*","ttl":300,"stale_while_revalidate":3600}]},{"env":"prod","env_slug":"prod","rules":[]}]}"#,
         )
         .create();
 
