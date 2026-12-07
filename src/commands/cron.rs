@@ -1,8 +1,16 @@
 use std::path::Path;
 use std::process;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use crate::api_client::FlooClient;
+use crate::api_types::CronJobResponse;
 use crate::errors::{ErrorCode, FlooApiError, FlooError};
 use crate::output;
+
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// Time past the job's own timeout for the queue, a cold start, and the result write.
+const WAIT_SLACK: Duration = Duration::from_secs(300);
 
 /// Help text to attach when a cron API call comes back not-found.
 ///
@@ -163,7 +171,7 @@ pub fn show(app_flag: Option<&str>, name: &str, env: &str) {
     );
 }
 
-pub fn run(app_flag: Option<&str>, name: &str, env: &str) {
+pub fn run(app_flag: Option<&str>, name: &str, env: &str, wait: bool) {
     // Dry-run stays offline: like every other --dry-run handler in the CLI
     // (apps.rs, domains.rs, env.rs, rollbacks.rs, deploy.rs) it runs BEFORE
     // require_auth() / the API call, so previewing never needs a live API key.
@@ -202,34 +210,103 @@ pub fn run(app_flag: Option<&str>, name: &str, env: &str) {
     let client = super::init_client(None);
     let (app_id, _app_name) = super::resolve_app_from_config(&client, app_flag);
 
+    // The run before this one, so the wait can tell this run's result from it.
+    let before = if wait {
+        Some(get_job_or_exit(&client, &app_id, name, env))
+    } else {
+        None
+    };
     let spinner = output::Spinner::new(&format!("Queueing cron job '{name}' in {env}..."));
-    let result = match client.run_cron_job(&app_id, name, env) {
-        Ok(r) => {
-            spinner.finish();
-            r
+    let result = client.run_cron_job(&app_id, name, env);
+    spinner.finish();
+    let result = result.unwrap_or_else(|e| exit_with_api_error(&e));
+
+    let Some(before) = before else {
+        if output::is_json_mode() {
+            output::success("Cron job queued.", Some(output::to_value(&result)));
+            return;
         }
-        Err(e) => {
+        let msg = result.message.as_deref().unwrap_or("Cron job queued.");
+        output::success(msg, None);
+        output::info(
+            &format!("Check the result with `floo cron show {name} --env {env}`."),
+            None,
+        );
+        return;
+    };
+    report_run(wait_for_run(&client, &app_id, &before, env), env);
+}
+
+fn get_job_or_exit(client: &FlooClient, app_id: &str, name: &str, env: &str) -> CronJobResponse {
+    client
+        .get_cron_job(app_id, name, env)
+        .unwrap_or_else(|e| exit_with_api_error(&e))
+}
+
+fn exit_with_api_error(e: &FlooApiError) -> ! {
+    output::error(
+        &e.message,
+        &ErrorCode::from_api(&e.code),
+        not_found_suggestion(e),
+    );
+    process::exit(1);
+}
+
+/// The job once a run that started after `before` has a result.
+fn wait_for_run(
+    client: &FlooClient,
+    app_id: &str,
+    before: &CronJobResponse,
+    env: &str,
+) -> CronJobResponse {
+    let name = &before.name;
+    let deadline = Instant::now() + Duration::from_secs(u64::from(before.timeout)) + WAIT_SLACK;
+    let spinner = output::Spinner::new(&format!("Waiting for cron job '{name}' to finish..."));
+    loop {
+        thread::sleep(POLL_INTERVAL);
+        let job = get_job_or_exit(client, app_id, name, env);
+        let new_run = job.last_run_at.is_some() && job.last_run_at != before.last_run_at;
+        if new_run && job.last_status.is_some() {
+            spinner.finish();
+            return job;
+        }
+        if Instant::now() >= deadline {
             spinner.finish();
             output::error(
-                &e.message,
-                &ErrorCode::from_api(&e.code),
-                not_found_suggestion(&e),
+                &format!("Cron job '{name}' was queued but has no result yet."),
+                &ErrorCode::Other("CRON_WAIT_TIMEOUT".into()),
+                Some(&format!(
+                    "Check it later with `floo cron show {name} --env {env}`."
+                )),
             );
             process::exit(1);
         }
-    };
+    }
+}
 
-    if output::is_json_mode() {
-        output::success("Cron job queued.", Some(output::to_value(&result)));
+/// Print the run's result; a run that did not succeed exits 1.
+fn report_run(job: CronJobResponse, env: &str) {
+    let name = &job.name;
+    let status = job.last_status.as_deref().unwrap_or_default();
+    let data = serde_json::json!({
+        "name": name,
+        "env": env,
+        "status": status,
+        "last_run_at": job.last_run_at,
+    });
+    if status == "success" {
+        output::success(&format!("Cron job '{name}' succeeded."), Some(data));
         return;
     }
-
-    let msg = result.message.as_deref().unwrap_or("Cron job queued.");
-    output::success(msg, None);
-    output::info(
-        &format!("Check the result with `floo cron show {name} --env {env}`."),
-        None,
+    output::error_with_data(
+        &format!("Cron job '{name}' {status}."),
+        &ErrorCode::Other("CRON_RUN_FAILED".into()),
+        Some(&format!(
+            "See its output with `floo logs --cron {name} --env {env}`. A failed run retries if [cron.{name}] retries allows."
+        )),
+        Some(data),
     );
+    process::exit(1);
 }
 
 #[cfg(test)]

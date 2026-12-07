@@ -30,9 +30,9 @@ only the floo MCP tools, never git, curl or the CLI, and follow
 https://getfloo.com/docs/guides/build-in-chat.
 
 From a local git repository with a `floo.app.toml`, `floo deploy` deploys from
-the folder's GitHub repo when it has one, and otherwise stops to ask: pass
-`--github` (a private repo in the user's account) or `--hosted` (floo keeps a
-copy). It pushes the current commit and waits for the dev deploy. A stop's JSON
+the folder's GitHub repo when it has one, and otherwise floo keeps a private
+copy (`--github` makes a private repo in the user's account instead). It pushes
+the current commit and waits for the dev deploy. A stop's JSON
 `error.next` lists the fixes; ask the user when it offers more than one. A hosted
 app moves to the user's own GitHub repo with `floo connect owner/repo`, after the
 user creates it empty.
