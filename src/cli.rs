@@ -1929,15 +1929,22 @@ Make the dump on the old host:
         preflight: PreflightArgs,
     },
 
-    /// Restore the app's database, in place, to an earlier time.
+    /// Restore the app's database to an earlier time: into a new database
+    /// (--new), or in place.
     ///
-    /// Every write after that time is replaced. Connection strings do not
-    /// change; open connections drop once. The time must be inside the
-    /// restore window (the last day).
+    /// With --new (floo Postgres), the database as it was at that time is
+    /// restored into a new database beside it, and its connection string is
+    /// printed once. The original keeps taking writes and is not changed. The
+    /// copy ends after 7 days, or sooner with `floo db copies delete`.
+    ///
+    /// Without --new (Neon-backed Postgres only), every write after that time
+    /// is replaced. Connection strings do not change; open connections drop
+    /// once. The time must be inside the restore window (the last day).
     #[command(after_help = "\
 Examples:
-  floo db restore --app my-app --env prod --to 2h
-  floo db restore --app my-app --to 2026-11-18T02:00:00Z --yes")]
+  floo db restore --app my-app --env prod --to 30m --new
+  floo db restore --app my-app --env prod --to 2026-11-18T02:00:00Z --new
+  floo db restore --app my-app --env prod --to 2h --yes   (in place)")]
     Restore {
         /// App name or ID (reads from config if omitted).
         #[arg(short, long)]
@@ -1955,12 +1962,56 @@ Examples:
         #[arg(long)]
         name: Option<String>,
 
+        /// Restore into a new database beside the original, which keeps running.
+        #[arg(long)]
+        new: bool,
+
         /// Skip the confirmation prompt.
         #[arg(long)]
         yes: bool,
 
         #[command(flatten)]
         preflight: PreflightArgs,
+    },
+
+    /// List or delete copies made with `floo db restore --new`.
+    #[command(subcommand)]
+    Copies(DbCopiesCommands),
+}
+
+#[derive(Subcommand)]
+pub enum DbCopiesCommands {
+    /// List the database's running copies.
+    #[command(after_help = "Examples:\n  floo db copies list --app my-app")]
+    List {
+        /// App name or ID (reads from config if omitted).
+        #[arg(short, long)]
+        app: Option<String>,
+
+        /// Postgres database name, when the app has more than one.
+        #[arg(long)]
+        name: Option<String>,
+    },
+
+    /// End a copy and delete its data. The original database is not touched.
+    #[command(
+        after_help = "Examples:\n  floo db copies delete 6f1c2e3a-0000-4000-8000-000000000000 --app my-app --yes"
+    )]
+    Delete {
+        /// The copy's ID, from `floo db copies list`.
+        id: String,
+
+        /// App name or ID (reads from config if omitted).
+        #[arg(short, long)]
+        app: Option<String>,
+
+        /// Postgres database name, when the app has more than one.
+        #[arg(long)]
+        name: Option<String>,
+
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -3044,9 +3095,25 @@ pub fn run() {
                 env,
                 to,
                 name,
+                new: true,
+                yes: _,
+                preflight: _,
+            } => commands::db_copies::restore_new(app.as_deref(), name.as_deref(), &env, &to),
+            DbCommands::Restore {
+                app,
+                env,
+                to,
+                name,
+                new: false,
                 yes,
                 preflight: _,
             } => commands::db::restore(app.as_deref(), name.as_deref(), &env, &to, yes),
+            DbCommands::Copies(DbCopiesCommands::List { app, name }) => {
+                commands::db_copies::list(app.as_deref(), name.as_deref())
+            }
+            DbCommands::Copies(DbCopiesCommands::Delete { id, app, name, yes }) => {
+                commands::db_copies::delete(app.as_deref(), name.as_deref(), &id, yes)
+            }
         },
 
         Commands::Cron(sub) => match sub {

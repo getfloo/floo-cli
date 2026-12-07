@@ -27,6 +27,8 @@ fn timezone_header() -> reqwest::header::HeaderMap {
 
 /// The longest `floo sandboxes create` waits: an image's first build, under the API's own limit.
 const SANDBOX_CREATE_WAIT: Duration = Duration::from_secs(26 * 60);
+/// A copy restores within 15 minutes on the API, after its database's log is carried.
+const POSTGRES_COPY_WAIT: Duration = Duration::from_secs(30 * 60);
 
 impl FlooClient {
     pub fn new(config: Option<FlooConfig>) -> Result<Self, FlooApiError> {
@@ -1096,6 +1098,48 @@ impl FlooClient {
             &body,
         )?;
         self.handle_response(resp)
+    }
+
+    /// Restore one environment's floo Postgres, as it was at `to`, into a new
+    /// database. The API restores it before it answers, which can take minutes.
+    pub fn create_postgres_copy(
+        &self,
+        app_id: &str,
+        service_id: &str,
+        env: &str,
+        to: &str,
+    ) -> Result<Value, FlooApiError> {
+        let path = format!("/v1/apps/{app_id}/managed-services/{service_id}/postgres/copies");
+        let body = serde_json::json!({ "env": env, "to": to });
+        let req = self.client.post(self.url(&path)).json(&body);
+        let resp = self.send_waiting(req, POSTGRES_COPY_WAIT)?;
+        self.handle_response_value(resp)
+    }
+
+    pub fn list_postgres_copies(
+        &self,
+        app_id: &str,
+        service_id: &str,
+    ) -> Result<Value, FlooApiError> {
+        let resp = self.get(&format!(
+            "/v1/apps/{app_id}/managed-services/{service_id}/postgres/copies"
+        ))?;
+        self.handle_response_value(resp)
+    }
+
+    pub fn delete_postgres_copy(
+        &self,
+        app_id: &str,
+        service_id: &str,
+        copy_id: &str,
+    ) -> Result<(), FlooApiError> {
+        let resp = self.delete(&format!(
+            "/v1/apps/{app_id}/managed-services/{service_id}/postgres/copies/{copy_id}"
+        ))?;
+        if !resp.status().is_success() {
+            self.handle_response_value(resp)?;
+        }
+        Ok(())
     }
 
     // --- Previews ---

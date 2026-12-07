@@ -1066,6 +1066,35 @@ mod snapshots {
         assert!(collect_leaks(&out).is_empty(), "query result leaked URI");
     }
 
+    /// `floo db restore --new --json`: the copy's connection string is
+    /// redacted, and the marker fires.
+    #[test]
+    fn floo_db_restore_new_copy_url_redacted() {
+        let _g = lock_default_redact();
+        let payload = json!({"success": true, "data": {
+            "id": "copy-1",
+            "env": "prod",
+            "restored_to": "2026-12-07T08:00:00Z",
+            "database_url": "postgresql://app.tunnel:postgres-backed-pass-bd7fb@door:5432/app?sslmode=require"
+        }});
+        let out = through_print_json(payload);
+        assert!(collect_leaks(&out).is_empty(), "copy URL leaked");
+        assert_eq!(out["contains_secrets"], true);
+        assert_eq!(out["data"]["id"], "copy-1", "non-secret kept");
+    }
+
+    /// `floo db restore --new --json --reveal-secrets` keeps the URL,
+    /// with the marker still set.
+    #[test]
+    fn floo_db_restore_new_copy_url_reveal_keeps_marker() {
+        let _g = lock_reveal();
+        let url = "postgresql://app.tunnel:postgres-backed-pass-bd7fb@door:5432/app";
+        let out = through_print_json(json!({"success": true, "data": {"database_url": url}}));
+        set_reveal_secrets(false);
+        assert_eq!(out["data"]["database_url"], url);
+        assert_eq!(out["contains_secrets"], true);
+    }
+
     /// AWS access key inside an arbitrary command response.
     #[test]
     fn aws_access_key_in_arbitrary_response_caught() {

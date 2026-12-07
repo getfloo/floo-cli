@@ -509,7 +509,7 @@ pub fn dump(app_flag: Option<&str>, environment: &str, file: &Path, format: &str
 /// Turn `--to` into the RFC 3339 UTC time the API takes: either a time
 /// (`2026-11-18T02:00:00Z`) or how long ago (`30m`, `2h`, `1d`). Pure, so the
 /// dry-run preview and the real run name the same moment.
-fn restore_time(input: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>, FlooError> {
+pub(super) fn restore_time(input: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>, FlooError> {
     let input = input.trim();
     if let Ok(at) = DateTime::parse_from_rfc3339(input) {
         return Ok(at.with_timezone(&Utc));
@@ -536,7 +536,7 @@ fn restore_time(input: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>, FlooEr
 }
 
 /// The app's Postgres to restore: the one named, or the only one.
-fn resolve_postgres(
+pub(super) fn resolve_postgres(
     client: &crate::api_client::FlooClient,
     app_id: &str,
     app_name: &str,
