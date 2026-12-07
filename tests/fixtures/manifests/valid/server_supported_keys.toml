@@ -43,11 +43,13 @@ tier = "basic"
 enabled = true
 [managed.db]
 type = "postgres"
+engine = "neon"
 keep_warm = "always"
 size = "large"
 [managed.db.users]
 [domains."app.example.com"]
 service = "web"
+environment = "dev"
 [edge]
 rules = [{ action = "allow", cidr = "10.0.0.0/8" }]
 default_action = "deny"

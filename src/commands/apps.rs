@@ -523,6 +523,7 @@ pub fn create_key(
     consumer: &str,
     scopes: &[String],
     rate_limit_rpm: Option<u32>,
+    prefix: Option<&str>,
     app_flag: Option<&str>,
 ) {
     super::require_auth();
@@ -532,6 +533,9 @@ pub fn create_key(
     let mut body = json!({"name": name, "scopes": scopes});
     if let Some(rate) = rate_limit_rpm {
         body["rate_limit_rpm"] = json!(rate);
+    }
+    if let Some(prefix) = prefix {
+        body["prefix"] = json!(prefix);
     }
     let result = app_api_result(client.create_app_consumer_key(&app_id, &id, &body));
     let (Some(raw_key), Some(key_id), Some(prefix), Some(grants)) = (

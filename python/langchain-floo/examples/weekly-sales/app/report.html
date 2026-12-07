@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weekly sales report</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f2eb;color:#261f18;font:1rem/1.5 system-ui,sans-serif;margin:0}main{max-width:50rem;margin:10vh auto;padding:0 6%}h1{font:clamp(2.8rem,8vw,5.2rem)/1.05 Georgia,serif;margin:0}p{color:#665f56}dl{display:flex;gap:4rem;margin:2.8rem 0}dt{color:#665f56}dd{margin:0;color:#954314;font:3.2rem/1.2 Georgia,serif}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:.75rem 0;border-bottom:1px solid #cbc4b8}td:first-child,th:first-child{text-align:left}footer{color:#665f56;margin:2rem 0;font-size:.85rem}a{color:#764119}
+</style>
+<main><h1>Weekly sales report</h1><p>Sample sales data · Snapshot for the week of {{ report.week }}</p>
+<dl><div><dt>Units sold</dt><dd>{{ report.units }}</dd></div><div><dt>Revenue</dt><dd>{{ report.revenue }}</dd></div></dl>
+<table><thead><tr><th>Product</th><th>Units</th><th>Revenue</th></tr></thead><tbody>
+{% for product in report.products %}<tr><td>{{ product.name }}</td><td>{{ product.units }}</td><td>{{ product.revenue }}</td></tr>{% endfor %}
+</tbody></table><footer>Last refreshed {{ report.refreshed_at }} · <a href="/api/report">View JSON</a></footer></main></html>

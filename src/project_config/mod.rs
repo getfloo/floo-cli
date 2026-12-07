@@ -38,7 +38,7 @@ pub(super) fn toml_parse_error(file_label: &str, err: toml::de::Error) -> crate:
                 None => field.to_string(),
             };
             let correction = if raw.contains("remove the block to remove the domain") {
-                "Domain blocks accept only `service`; remove the block to remove the domain."
+                "Domain blocks accept only `service` and `environment`; remove the block to remove the domain."
             } else {
                 "Remove or correct it."
             };

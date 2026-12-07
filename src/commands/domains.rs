@@ -24,7 +24,7 @@ pub fn list(app: Option<&str>) {
         if !output::is_json_mode() {
             output::info(
                 &format!(
-                    "No custom domains on {app_name}. Declare [domains.\"<host>\"] in floo.app.toml and release to prod."
+                    "No custom domains on {app_name}. Declare [domains.\"<host>\"] in floo.app.toml and deploy its environment (prod unless the block sets `environment = \"dev\"`)."
                 ),
                 None,
             );
@@ -174,7 +174,7 @@ pub fn watch(hostname: &str, app: Option<&str>, timeout_secs: u64) {
                 output::error(
                     &format!("Domain {hostname} is {}.", domain_status(Some("removed"))),
                     &ErrorCode::DomainNotFound,
-                    Some("Re-declare the domain in floo.app.toml and release to prod to restore."),
+                    Some("Re-declare the domain in floo.app.toml and deploy its environment to restore."),
                 );
                 process::exit(1);
             }

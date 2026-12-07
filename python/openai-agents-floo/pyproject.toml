@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "openai-agents-floo"
+version = "0.1.0"
+description = "Run OpenAI Agents SDK sandbox sessions on floo."
+requires-python = ">=3.11"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "floo" }]
+dependencies = ["openai-agents==0.26.0", "floo-sandbox==0.2.0"]
+
+[project.urls]
+Documentation = "https://getfloo.com/docs/guides/openai-agents-sdk"
+Repository = "https://github.com/getfloo/floo-cli/tree/main/python/openai-agents-floo"
+Issues = "https://github.com/getfloo/floo-cli/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openai_agents_floo"]

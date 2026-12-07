@@ -433,6 +433,23 @@ Examples:
     )]
     Env(EnvCommands),
 
+    /// Send your apps' email from your own domain.
+    #[command(
+        subcommand,
+        name = "email-domains",
+        after_help = "\
+Examples:
+  floo email-domains add example.com       Add a domain and print its DNS records
+  floo email-domains verify example.com    Check the records after you publish them
+  floo email-domains list --json           Every domain and its status
+  floo email-domains remove example.com    Go back to floo's sender
+
+Then set `email_from = \"accounts@example.com\"` under [managed.<db>.users] in
+floo.app.toml. Until the domain is verified, sign-in codes come from
+noreply@auth.getfloo.app."
+    )]
+    EmailDomains(EmailDomainsCommands),
+
     /// View and tune which emails floo sends you.
     #[command(
         subcommand,
@@ -461,9 +478,11 @@ Run `floo notifications list` to see the available categories."
     /// Inspect custom domains declared in floo.app.toml.
     #[command(
         subcommand,
-        after_help = "Declare [domains.\"<host>\"] in floo.app.toml and release to prod.
-Publish the DNS records printed by the deploy or `floo domains show <host>`,
-then run `floo domains watch <host>`. Remove the block to retire the domain."
+        after_help = "Declare [domains.\"<host>\"] in floo.app.toml. A domain belongs to prod
+by default; `environment = \"dev\"` attaches it to dev instead, and that
+environment's deploy applies it. Publish the DNS records printed by the deploy
+or `floo domains show <host>`, then run `floo domains watch <host>`. Remove the
+block to retire the domain."
     )]
     Domains(DomainsCommands),
 
@@ -1164,6 +1183,10 @@ pub enum AppKeyCommands {
         /// Requests per minute (server default: 600).
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100_000))]
         rate_limit_rpm: Option<u32>,
+        /// Key prefix, e.g. 'perceptron': the key reads perceptron-<random>-<checksum>
+        /// instead of floo_consumer.<random>.
+        #[arg(long)]
+        prefix: Option<String>,
         /// App name or ID (uses config if omitted).
         #[arg(short, long)]
         app: Option<String>,
@@ -1335,6 +1358,34 @@ pub enum EnvCommands {
 
         #[command(flatten)]
         preflight: PreflightArgs,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum EmailDomainsCommands {
+    /// Add a domain your apps may send email from, and print the DNS records it needs.
+    Add {
+        /// The domain, e.g. example.com.
+        domain: String,
+    },
+
+    /// List the org's email domains and their status.
+    List,
+
+    /// Check the domain's DNS records now.
+    Verify {
+        /// The domain to check.
+        domain: String,
+    },
+
+    /// Remove a domain; apps that send from it go back to floo's sender.
+    Remove {
+        /// The domain to remove.
+        domain: String,
+
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -1872,7 +1923,7 @@ pub enum SandboxesCommands {
 
         /// Seconds its machine stays attached after the last command, 0 to 86400,
         /// so the next command skips a boot. They bill as a running machine.
-        /// Default: floo's, 30.
+        /// Default: floo's, 5.
         #[arg(long, value_name = "SECONDS", value_parser = keep_warm_seconds)]
         keep_warm: Option<f64>,
 
@@ -2652,12 +2703,14 @@ pub fn run() {
                     consumer,
                     scopes,
                     rate_limit_rpm,
+                    prefix,
                     app,
                 } => commands::apps::create_key(
                     &name,
                     &consumer,
                     &scopes,
                     rate_limit_rpm,
+                    prefix.as_deref(),
                     app.as_deref(),
                 ),
                 AppKeyCommands::Revoke { key_id, app } => {
@@ -2757,6 +2810,15 @@ pub fn run() {
                         secret,
                     );
                 }
+            }
+        },
+
+        Commands::EmailDomains(sub) => match sub {
+            EmailDomainsCommands::Add { domain } => commands::email_domains::add(&domain),
+            EmailDomainsCommands::List => commands::email_domains::list(),
+            EmailDomainsCommands::Verify { domain } => commands::email_domains::verify(&domain),
+            EmailDomainsCommands::Remove { domain, yes } => {
+                commands::email_domains::remove(&domain, yes)
             }
         },
 

@@ -127,9 +127,14 @@ static URI_CREDENTIAL_RE: Lazy<Regex> = Lazy::new(|| {
 });
 
 static FLOO_API_KEY_RE: Lazy<Regex> = Lazy::new(|| {
-    // App and platform keys. Mirrors api/app/redaction.py::_FLOO_API_KEY_RE.
-    Regex::new(r"\bfloo_(?:consumer|user)\.[A-Za-z0-9_-]{20,}\b|\bfloo_[A-Za-z0-9_-]{20,}\b")
-        .unwrap()
+    // App and platform keys, and app keys with the owner's own prefix
+    // (<prefix>-<43 base62>-<6 base62 checksum>, e.g. perceptron-...).
+    // Mirrors api/app/redaction.py::_FLOO_API_KEY_RE.
+    Regex::new(concat!(
+        r"\bfloo_(?:consumer|user)\.[A-Za-z0-9_-]{20,}\b|\bfloo_[A-Za-z0-9_-]{20,}\b",
+        r"|\b[a-z][a-z0-9_]{0,22}[a-z0-9]-[0-9A-Za-z]{43}-[0-9A-Za-z]{6}\b",
+    ))
+    .unwrap()
 });
 
 static AWS_ACCESS_KEY_RE: Lazy<Regex> = Lazy::new(|| {
@@ -425,6 +430,17 @@ mod tests {
         crate::output::set_dry_run_mode(false);
         let (out, found) = redact(json!({
             "note": "use floo_consumer.abcdefghijklmnopqrstuvwxyz0123456789-_ABCDE for auth"
+        }));
+        assert!(found);
+        assert_eq!(out["note"], REDACTED_PLACEHOLDER);
+    }
+
+    #[test]
+    fn owner_prefixed_app_key_in_free_text_redacted() {
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
+        let (out, found) = redact(json!({
+            "note": "use perceptron-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-1vf87U for auth"
         }));
         assert!(found);
         assert_eq!(out["note"], REDACTED_PLACEHOLDER);
