@@ -858,6 +858,25 @@ pub enum BillingCommands {
         #[arg(short, long, default_value = "current_month", value_parser = ["current_billing_period", "current_month", "last_month", "last_7d"])]
         period: String,
     },
+
+    /// Export what each sandbox billed, by sandbox ID, from the billing ledger.
+    #[command(
+        after_help = "Examples:\n  floo billing sandboxes\n  floo billing sandboxes --since 2026-12-07T10:00:00Z --until 2026-12-07T11:00:00Z --json\n  floo billing sandboxes --sandbox sb-abc --sandbox sb-def --json\n  floo billing sandboxes --app my-app\n\nFigures are provisional until about an hour after the window ends (settled_at).\nSandboxes line usage that names no sandbox is shown as unallocated."
+    )]
+    Sandboxes {
+        /// Start of the window, ISO 8601 (default: start of the billing period).
+        #[arg(long)]
+        since: Option<String>,
+        /// End of the window, ISO 8601 (default: now).
+        #[arg(long)]
+        until: Option<String>,
+        /// Only this sandbox ID (repeatable).
+        #[arg(long = "sandbox")]
+        sandboxes: Vec<String>,
+        /// Only this app's sandboxes (name or ID).
+        #[arg(short, long)]
+        app: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2631,6 +2650,17 @@ pub fn run() {
             BillingCommands::CostBreakdown { app, period } => {
                 commands::billing::cost_breakdown(app.as_deref(), &period)
             }
+            BillingCommands::Sandboxes {
+                since,
+                until,
+                sandboxes,
+                app,
+            } => commands::billing::sandboxes(
+                since.as_deref(),
+                until.as_deref(),
+                &sandboxes,
+                app.as_deref(),
+            ),
         },
 
         Commands::Projects(sub) => match sub {

@@ -268,3 +268,99 @@ fn service_and_managed_resource_costs_are_displayed_alphabetically() {
         .stdout("")
         .stderr(predicate::str::contains("    compute: $0.10\n    storage: $0.20\n").count(2));
 }
+
+fn sandbox_costs_fixture() -> Value {
+    // Shape of GET /v1/billing/orgs/me/sandbox-costs (getfloo/floo#5306).
+    let line = app_fixture()["services"][0]["lines"][0].clone();
+    json!({
+        "period": {"start": "2026-12-07T10:00:00Z", "end": "2026-12-07T11:00:00Z",
+                   "label": "2026-12-07 10:00 - 2026-12-07 11:00 UTC"},
+        "currency": "USD", "status": "settled", "settled_at": "2026-12-07T12:05:00Z",
+        "sandboxes": [{
+            "sandbox_id": "sb-aaaaaaaaaaaaaaaaaaaaaa", "app_id": APP_ID, "app_name": "line-app",
+            "name": "job-1", "tags": {"run": "1"}, "created_at": "2026-12-07T10:01:00Z",
+            "first_metered_at": "2026-12-07T10:01:02Z", "last_metered_at": "2026-12-07T10:08:10Z",
+            "lines": [line], "total_cost_usd": 0.0042,
+        }],
+        "unallocated": {"lines": [], "total_cost_usd": 0.0},
+        "total_cost_usd": 0.0042,
+    })
+}
+
+fn sandboxes_response(query: Vec<Matcher>, args: &[&str]) -> Assert {
+    let mut server = Server::new();
+    let home = TempDir::new().unwrap();
+    let config = home.path().join(".floo-local");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("config.json"), r#"{"api_key":"floo_test123"}"#).unwrap();
+    let _app = server
+        .mock("GET", format!("/v1/apps/{APP_ID}").as_str())
+        .with_body(json!({"id": APP_ID, "name": "line-app"}).to_string())
+        .create();
+    let export = server
+        .mock("GET", "/v1/billing/orgs/me/sandbox-costs")
+        .match_query(Matcher::AllOf(query))
+        .with_body(sandbox_costs_fixture().to_string())
+        .create();
+    let assertion = Command::new(assert_cmd::cargo::cargo_bin!("floo-local"))
+        .arg("billing")
+        .args(args)
+        .env("HOME", home.path())
+        .env("FLOO_API_URL", server.url())
+        .env_remove("FLOO_CONFIG_DIR")
+        .assert()
+        .success();
+    export.assert();
+    assertion
+}
+
+#[test]
+fn sandboxes_json_passes_the_window_and_ids_and_returns_the_export_unchanged() {
+    let result = sandboxes_response(
+        vec![
+            Matcher::UrlEncoded("since".into(), "2026-12-07T10:00:00Z".into()),
+            Matcher::UrlEncoded("until".into(), "2026-12-07T11:00:00Z".into()),
+            Matcher::UrlEncoded("sandbox_id".into(), "sb-aaaaaaaaaaaaaaaaaaaaaa".into()),
+        ],
+        &[
+            "sandboxes",
+            "--since",
+            "2026-12-07T10:00:00Z",
+            "--until",
+            "2026-12-07T11:00:00Z",
+            "--sandbox",
+            "sb-aaaaaaaaaaaaaaaaaaaaaa",
+            "--json",
+        ],
+    );
+    let payload: Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
+    assert_eq!(payload["data"], sandbox_costs_fixture());
+    result.stderr("");
+}
+
+#[test]
+fn sandboxes_human_shows_each_sandbox_its_lines_and_the_unallocated_total() {
+    sandboxes_response(
+        vec![Matcher::UrlEncoded("app_id".into(), APP_ID.into())],
+        &["sandboxes", "--app", APP_ID],
+    )
+    .stderr(predicate::str::contains(
+        "sb-aaaaaaaaaaaaaaaaaaaaaa [line-app, job-1] — $0.0042",
+    ))
+    .stderr(predicate::str::contains("Rate card:"))
+    .stderr(predicate::str::contains(
+        "Unallocated (names no sandbox): $0",
+    ));
+}
+
+#[test]
+fn cost_breakdown_shows_the_apps_sandboxes_beside_its_own_total() {
+    let mut fixture = app_fixture();
+    fixture["sandboxes"] = sandbox_costs_fixture()["sandboxes"].clone();
+    fixture["sandboxes_cost_usd"] = json!(0.0042);
+    billing_response(APP_PATH, fixture, &["cost-breakdown", "--app", APP_ID])
+        .stderr(predicate::str::contains(
+            "Sandboxes (billed on the org's Sandboxes line, not in the total): $0.0042",
+        ))
+        .stderr(predicate::str::contains("sb-aaaaaaaaaaaaaaaaaaaaaa"));
+}

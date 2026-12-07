@@ -1388,6 +1388,14 @@ impl FlooClient {
         self.handle_response(resp)
     }
 
+    pub fn get_sandbox_costs(
+        &self,
+        query: &[(&str, &str)],
+    ) -> Result<SandboxCostsResponse, FlooApiError> {
+        let resp = self.get_with_query("/v1/billing/orgs/me/sandbox-costs", query)?;
+        self.handle_response(resp)
+    }
+
     pub fn get_org_cost_breakdown(
         &self,
         period: &str,

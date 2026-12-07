@@ -36,5 +36,7 @@
     }]
   }],
   "managed_resources": [],
-  "unattributed_cost_usd": 0.0
+  "unattributed_cost_usd": 0.0,
+  "sandboxes": [],
+  "sandboxes_cost_usd": 0.0
 }
