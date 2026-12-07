@@ -1976,7 +1976,7 @@ pub enum SandboxesCommands {
         app: String,
 
         /// A Dockerfile to build its image from. Default: Debian with Python
-        /// 3.13, pip, uv and a compiler.
+        /// 3.13, pip, uv, a compiler, matplotlib, numpy and pandas.
         #[arg(long, value_name = "FILE")]
         image_file: Option<String>,
 
