@@ -38,6 +38,7 @@ pub mod releases;
 pub mod removed;
 pub mod rollbacks;
 pub mod run;
+pub mod runners;
 
 pub mod sandboxes;
 pub mod services;
