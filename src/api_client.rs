@@ -339,6 +339,20 @@ impl FlooClient {
         self.handle_response(resp)
     }
 
+    pub fn list_github_runners(&self) -> Result<Value, FlooApiError> {
+        let resp = self.get("/v1/orgs/github-runners")?;
+        self.handle_response_value(resp)
+    }
+
+    pub fn connect_github_runners(&self, app: Option<&str>) -> Result<Value, FlooApiError> {
+        let body = match app {
+            Some(app) => serde_json::json!({ "app": app }),
+            None => serde_json::json!({}),
+        };
+        let resp = self.post_json("/v1/orgs/github-runners/connect", &body)?;
+        self.handle_response_value(resp)
+    }
+
     pub fn list_email_domains(&self) -> Result<Value, FlooApiError> {
         let resp = self.get("/v1/orgs/email-domains")?;
         self.handle_response_value(resp)

@@ -450,6 +450,19 @@ noreply@auth.getfloo.app."
     )]
     EmailDomains(EmailDomainsCommands),
 
+    /// Run your GitHub Actions jobs in floo sandboxes.
+    #[command(
+        subcommand,
+        after_help = "\
+Examples:
+  floo runners connect          Install floo Runners on GitHub and connect it here
+  floo runners list --json      Connected GitHub accounts and the labels to use
+
+Then set `runs-on: floo-2vcpu-ubuntu-2404` on a job. Each job runs in a fresh
+sandbox and bills as one (Pro and up)."
+    )]
+    Runners(RunnersCommands),
+
     /// View and tune which emails floo sends you.
     #[command(
         subcommand,
@@ -1379,6 +1392,19 @@ pub enum EnvCommands {
         #[command(flatten)]
         preflight: PreflightArgs,
     },
+}
+
+#[derive(Subcommand)]
+pub enum RunnersCommands {
+    /// Open the link that installs floo Runners on a GitHub account and connects it to this org.
+    Connect {
+        /// The app runner sandboxes are made on (default: github-runners).
+        #[arg(long)]
+        app: Option<String>,
+    },
+
+    /// List the connected GitHub accounts and the labels a job may ask for.
+    List,
 }
 
 #[derive(Subcommand)]
@@ -2958,6 +2984,11 @@ pub fn run() {
                     );
                 }
             }
+        },
+
+        Commands::Runners(sub) => match sub {
+            RunnersCommands::Connect { app } => commands::runners::connect(app.as_deref()),
+            RunnersCommands::List => commands::runners::list(),
         },
 
         Commands::EmailDomains(sub) => match sub {

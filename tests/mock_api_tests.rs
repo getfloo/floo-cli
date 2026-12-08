@@ -10309,3 +10309,49 @@ fn db_query_copy_sends_the_copy_id() {
         .stdout(predicate::str::contains(r#""rows":[[3]]"#));
     query.assert();
 }
+
+#[test]
+fn test_runners_connect_in_json_mode_prints_the_link_and_names_no_app() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+
+    let connect = server
+        .mock("POST", "/v1/orgs/github-runners/connect")
+        .match_body(Matcher::Json(serde_json::json!({})))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"url":"https://api.example/v1/github-runners/install?intent=abc"}"#)
+        .expect(1)
+        .create();
+
+    floo()
+        .args(["--json", "runners", "connect"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            r#""url":"https://api.example/v1/github-runners/install?intent=abc""#,
+        ));
+    connect.assert();
+}
+
+#[test]
+fn test_runners_list_shows_connected_accounts_and_labels() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+
+    let _m = server
+        .mock("GET", "/v1/orgs/github-runners")
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"connections":[{"installation_id":1,"account_login":"acme","app":"github-runners","bound_at":"2026-12-08T10:00:00Z"}],"labels":["floo-2vcpu-ubuntu-2404","floo-4vcpu-ubuntu-2404"]}"#)
+        .create();
+
+    floo()
+        .args(["runners", "list"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("acme"))
+        .stderr(predicate::str::contains("floo-4vcpu-ubuntu-2404"));
+}
