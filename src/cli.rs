@@ -1891,7 +1891,7 @@ Examples:
 
     /// Export the app's whole managed database to a local file with pg_dump.
     ///
-    /// Runs your local `pg_dump` (PostgreSQL 17 or newer) against the
+    /// Runs your local `pg_dump` (PostgreSQL 19 or newer) against the
     /// environment's `DATABASE_URL`, so the data goes straight from the
     /// database to your machine. Reading `DATABASE_URL` needs a write-scoped
     /// key. The dump leaves out owners and grants, so it restores into any
@@ -1927,7 +1927,7 @@ Restore elsewhere:
     /// Load a pg_dump file into the app's managed database.
     ///
     /// Runs your local `psql` (plain SQL) or `pg_restore` (custom, tar or
-    /// directory dumps, PostgreSQL 17 or newer) against the environment's
+    /// directory dumps, PostgreSQL 19 or newer) against the environment's
     /// `DATABASE_URL`, in one transaction that stops at the first error, so a
     /// failed import changes nothing. Owner and grant statements are skipped.
     /// Afterwards each sequence is moved past its column's highest value, so
