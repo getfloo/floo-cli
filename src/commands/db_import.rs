@@ -670,6 +670,6 @@ mod tests {
     #[test]
     fn test_import_failure_flags_an_old_psql() {
         let e = import_failure("psql", "psql:app.sql:1: invalid command \\restrict");
-        assert!(e.suggestion.unwrap().contains("PostgreSQL 17+"));
+        assert!(e.suggestion.unwrap().contains("PostgreSQL 19+"));
     }
 }
