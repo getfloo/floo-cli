@@ -10333,6 +10333,33 @@ fn db_restore_new_makes_a_copy_and_redacts_its_url_in_json() {
 }
 
 #[test]
+fn db_branch_asks_for_a_copy_of_now_and_redacts_its_url_in_json() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let _pg = mock_postgres_service(&mut server);
+    let copy = server
+        .mock(
+            "POST",
+            format!("/v1/apps/{TEST_APP_ID}/managed-services/ms-pg-1/postgres/copies").as_str(),
+        )
+        .match_body(Matcher::JsonString(r#"{"env":"dev"}"#.into()))
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"id":"copy-2","env":"dev","restored_to":"2026-12-10T17:00:00Z","created_at":"2026-12-10T17:00:00Z","expires_at":"2026-12-17T17:00:00Z","database_url":"postgresql://app:hunter2@db.example/app"}"#)
+        .create();
+
+    floo()
+        .args(["--json", "db", "branch", "--app", TEST_APP_NAME])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""id":"copy-2""#))
+        .stdout(predicate::str::contains("hunter2").not());
+    copy.assert();
+}
+
+#[test]
 fn db_copies_list_returns_the_copies_json() {
     let mut server = Server::new();
     let home = setup_config(&server);

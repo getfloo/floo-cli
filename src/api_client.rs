@@ -1121,10 +1121,13 @@ impl FlooClient {
         app_id: &str,
         service_id: &str,
         env: &str,
-        to: &str,
+        to: Option<&str>,
     ) -> Result<Value, FlooApiError> {
         let path = format!("/v1/apps/{app_id}/managed-services/{service_id}/postgres/copies");
-        let body = serde_json::json!({ "env": env, "to": to });
+        let mut body = serde_json::json!({ "env": env });
+        if let Some(to) = to {
+            body["to"] = to.into(); // left out: a branch of the database as it is now
+        }
         let req = self.client.post(self.url(&path)).json(&body);
         let resp = self.send_waiting(req, POSTGRES_COPY_WAIT)?;
         self.handle_response_value(resp)

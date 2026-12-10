@@ -1879,8 +1879,9 @@ Examples:
         #[arg(long, default_value = "1000")]
         limit: u32,
 
-        /// Query a running copy of the database (`floo db restore --new`,
-        /// `floo db copies list`) instead of the environment's database.
+        /// Query a running copy of the database (`floo db branch`,
+        /// `floo db restore --new`, `floo db copies list`) instead of the
+        /// environment's database.
         #[arg(long, value_name = "COPY_ID", conflicts_with = "env")]
         copy: Option<String>,
 
@@ -2012,7 +2013,35 @@ Examples:
         preflight: PreflightArgs,
     },
 
-    /// List or delete copies made with `floo db restore --new`.
+    /// Copy the app's database as it is now into a new database, in seconds.
+    ///
+    /// The copy (a branch, floo Postgres only) starts from the database's own
+    /// disk, so it takes seconds however large the database is (where it
+    /// cannot, it is restored to a few seconds ago, which takes minutes), and
+    /// its connection string is printed once. The original keeps taking writes
+    /// and is not changed. Write to the copy freely: an agent's experiment,
+    /// a migration rehearsal, a dev branch's own data. It ends after 7 days,
+    /// or sooner with `floo db copies delete`.
+    #[command(after_help = "\
+Examples:
+  floo db branch --app my-app
+  floo db branch --app my-app --env prod
+  floo db query \"select count(*) from orders\" --app my-app --copy <id>")]
+    Branch {
+        /// App name or ID (reads from config if omitted).
+        #[arg(short, long)]
+        app: Option<String>,
+
+        /// Environment to copy: dev or prod.
+        #[arg(long, default_value = "dev", value_parser = ["dev", "prod"])]
+        env: String,
+
+        /// Postgres database name, when the app has more than one.
+        #[arg(long)]
+        name: Option<String>,
+    },
+
+    /// List or delete copies made with `floo db branch` or `floo db restore --new`.
     #[command(subcommand)]
     Copies(DbCopiesCommands),
 }
@@ -3196,6 +3225,9 @@ pub fn run() {
                 yes,
                 preflight: _,
             } => commands::db::restore(app.as_deref(), name.as_deref(), &env, &to, yes),
+            DbCommands::Branch { app, env, name } => {
+                commands::db_copies::branch(app.as_deref(), name.as_deref(), &env)
+            }
             DbCommands::Copies(DbCopiesCommands::List { app, name }) => {
                 commands::db_copies::list(app.as_deref(), name.as_deref())
             }
