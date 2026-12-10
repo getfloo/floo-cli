@@ -1291,6 +1291,10 @@ pub struct RequestLogEntry {
     pub latency_ms: i32,
     pub access_mode: String,
     pub user_identity: Option<String>,
+    /// Why floo's gateway answered the request itself, e.g. `edge_policy`,
+    /// `session_cookie_missing` (no session cookie sent) or `sign_in_required`
+    /// (the cookie was refused). Absent when the app answered.
+    pub rejection_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

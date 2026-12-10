@@ -640,13 +640,19 @@ fn format_request_line(entry: &RequestLogEntry) -> String {
         (None, Some(p)) => p.clone(),
         (None, None) => "-".to_string(),
     };
+    let rejection = entry
+        .rejection_reason
+        .as_deref()
+        .map(|reason| format!(" [{reason}]"))
+        .unwrap_or_default();
     format!(
-        "{} {} {} {} ({})",
+        "{} {} {} {} ({}){}",
         entry.timestamp,
         entry.method.bold(),
         colored_status,
         url,
         latency,
+        rejection,
     )
 }
 
@@ -1130,7 +1136,18 @@ mod tests {
             latency_ms: 12,
             access_mode: "public".to_string(),
             user_identity: None,
+            rejection_reason: None,
         }
+    }
+
+    #[test]
+    fn test_request_line_names_why_the_gateway_answered() {
+        let mut entry = make_request_entry("2026-12-10T00:58:38Z");
+        assert!(!format_request_line(&entry).contains('['));
+
+        entry.status_code = 401;
+        entry.rejection_reason = Some("session_cookie_missing".to_string());
+        assert!(format_request_line(&entry).ends_with(" [session_cookie_missing]"));
     }
 
     #[test]
