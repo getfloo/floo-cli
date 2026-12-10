@@ -2039,6 +2039,9 @@ Examples:
         /// Postgres database name, when the app has more than one.
         #[arg(long)]
         name: Option<String>,
+
+        #[command(flatten)]
+        preflight: PreflightArgs,
     },
 
     /// List or delete copies made with `floo db branch` or `floo db restore --new`.
@@ -3225,9 +3228,12 @@ pub fn run() {
                 yes,
                 preflight: _,
             } => commands::db::restore(app.as_deref(), name.as_deref(), &env, &to, yes),
-            DbCommands::Branch { app, env, name } => {
-                commands::db_copies::branch(app.as_deref(), name.as_deref(), &env)
-            }
+            DbCommands::Branch {
+                app,
+                env,
+                name,
+                preflight: _,
+            } => commands::db_copies::branch(app.as_deref(), name.as_deref(), &env),
             DbCommands::Copies(DbCopiesCommands::List { app, name }) => {
                 commands::db_copies::list(app.as_deref(), name.as_deref())
             }
