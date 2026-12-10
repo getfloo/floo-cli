@@ -613,6 +613,8 @@ pub struct RequestLogsArgs {
     pub app_flag: Option<String>,
     pub tail: u32,
     pub since: Option<String>,
+    pub until: Option<String>,
+    pub cursor: Option<String>,
     /// Stream new requests as they arrive (poll every 2s). Mirrors `--live`
     /// for app logs; `--follow` is accepted as an alias on the parent flag.
     pub live: bool,
@@ -691,7 +693,13 @@ pub fn request_logs(args: RequestLogsArgs) {
         return;
     }
 
-    let result = match client.get_request_logs(&app_data.id, tail, args.since.as_deref()) {
+    let result = match client.get_request_logs(
+        &app_data.id,
+        tail,
+        args.since.as_deref(),
+        args.until.as_deref(),
+        args.cursor.as_deref(),
+    ) {
         Ok(r) => r,
         Err(e) => {
             output::error(
@@ -713,6 +721,11 @@ pub fn request_logs(args: RequestLogsArgs) {
         return;
     }
 
+    let ranged = args.since.is_some() || args.until.is_some() || args.cursor.is_some();
+    if result.requests.is_empty() && ranged {
+        output::dim_line(&format!("No requests in this range for {}.", app_data.name));
+        return;
+    }
     if result.requests.is_empty() {
         output::dim_line(&format!(
             "No requests in the last 7 days for {}.",
@@ -730,6 +743,11 @@ pub fn request_logs(args: RequestLogsArgs) {
     // oldest-to-newest, like `tail -f`.
     for entry in result.requests.iter().rev() {
         output::dim_line(&format_request_line(entry));
+    }
+    if let Some(next_cursor) = result.next_cursor.as_deref() {
+        output::dim_line(&format!(
+            "Older requests available. Next page: repeat this command with --cursor {next_cursor}"
+        ));
     }
     // The two surfaces read different stores (raw 7-day requests vs aggregated
     // 90-day analytics), so they legitimately differ for older traffic. Make
@@ -751,7 +769,7 @@ fn live_request_logs(
 ) {
     let is_json = output::is_json_mode();
 
-    let initial = match client.get_request_logs(app_id, tail, initial_since) {
+    let initial = match client.get_request_logs(app_id, tail, initial_since, None, None) {
         Ok(r) => r,
         Err(e) => {
             output::error(
@@ -785,7 +803,7 @@ fn live_request_logs(
         // few polls don't re-stream the entire backlog.
         let since_filter = last_timestamp.as_deref().or(initial_since);
 
-        let poll_result = client.get_request_logs(app_id, tail, since_filter);
+        let poll_result = client.get_request_logs(app_id, tail, since_filter, None, None);
         let new_logs = match poll_result {
             Ok(r) => {
                 consecutive_errors = 0;

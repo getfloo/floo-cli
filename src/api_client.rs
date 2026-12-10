@@ -1327,11 +1327,15 @@ impl FlooClient {
         app_id: &str,
         limit: u32,
         since: Option<&str>,
+        until: Option<&str>,
+        cursor: Option<&str>,
     ) -> Result<RequestLogsResponse, FlooApiError> {
         let limit_str = limit.to_string();
         let mut params: Vec<(&str, &str)> = vec![("limit", &limit_str)];
-        if let Some(s) = since {
-            params.push(("since", s));
+        for (name, value) in [("since", since), ("until", until), ("cursor", cursor)] {
+            if let Some(value) = value {
+                params.push((name, value));
+            }
         }
         let resp = self.get_with_query(&format!("/v1/apps/{app_id}/requests"), &params)?;
         self.handle_response(resp)

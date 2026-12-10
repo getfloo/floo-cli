@@ -1298,6 +1298,8 @@ pub struct RequestLogsResponse {
     pub requests: Vec<RequestLogEntry>,
     pub total: i32,
     pub app_name: String,
+    /// Pass back as `cursor` for the next, older page; absent on the last page.
+    pub next_cursor: Option<String>,
 }
 
 // --- Release ---
