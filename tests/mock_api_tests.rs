@@ -3860,6 +3860,86 @@ fn test_logs_requests_passes_since_to_api() {
         .success();
 }
 
+#[test]
+fn test_logs_requests_pages_a_time_range_by_cursor() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+
+    let _m_req = server
+        .mock("GET", format!("/v1/apps/{TEST_APP_ID}/requests").as_str())
+        .match_query(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("since".into(), "2026-12-09T15:00:00Z".into()),
+            Matcher::UrlEncoded("until".into(), "2026-12-09T20:00:00Z".into()),
+            Matcher::UrlEncoded("cursor".into(), "page-1".into()),
+        ]))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"requests":[],"total":0,"app_name":"my-app","next_cursor":"page-2"}"#)
+        .create();
+
+    let assert = floo()
+        .args([
+            "--json",
+            "logs",
+            "--requests",
+            "--app",
+            TEST_APP_NAME,
+            "--since",
+            "2026-12-09T15:00:00Z",
+            "--until",
+            "2026-12-09T20:00:00Z",
+            "--cursor",
+            "page-1",
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .success();
+
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let envelope: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(envelope["data"]["next_cursor"], serde_json::json!("page-2"));
+}
+
+#[test]
+fn test_logs_requests_refuses_flags_it_cannot_apply() {
+    let home = TempDir::new().unwrap();
+    for extra in [
+        vec!["--search", "revision"],
+        vec!["--severity", "ERROR"],
+        vec!["--live", "--cursor", "page-1"],
+    ] {
+        let mut argv = vec!["--json", "logs", "--requests", "--app", TEST_APP_NAME];
+        argv.extend(extra.iter());
+        floo()
+            .args(&argv)
+            .env("HOME", home.path())
+            .assert()
+            .code(2)
+            .stdout(predicate::str::contains("INVALID_ARGUMENTS"));
+    }
+}
+
+#[test]
+fn test_logs_until_requires_requests() {
+    let home = TempDir::new().unwrap();
+    floo()
+        .args([
+            "--json",
+            "logs",
+            "--app",
+            TEST_APP_NAME,
+            "--until",
+            "2026-12-09T20:00:00Z",
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .code(2)
+        .stdout(predicate::str::contains(
+            "--until applies only to --requests",
+        ));
+}
+
 // ───────────────────────── Services ─────────────────────────
 
 #[test]

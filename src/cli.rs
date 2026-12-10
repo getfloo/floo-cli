@@ -677,6 +677,11 @@ pub struct LogsOptions {
     #[arg(short, long)]
     since: Option<String>,
 
+    /// With --requests: show requests before this ISO 8601 time, which must
+    /// carry a timezone (e.g. 2026-12-09T20:00:00Z). Exclusive.
+    #[arg(long)]
+    until: Option<String>,
+
     /// Filter to errors only (shorthand for --severity ERROR).
     #[arg(short, long)]
     error: bool,
@@ -738,6 +743,7 @@ impl LogsOptions {
             app: self.app.or(parent.app),
             tail: self.tail,
             since: self.since.or(parent.since),
+            until: self.until.or(parent.until),
             error: self.error || parent.error,
             severity: self.severity.or(parent.severity),
             services: if self.services.is_empty() {
@@ -2540,6 +2546,39 @@ fn exit_with_clap_error_json(err: &clap::Error) -> ! {
     std::process::exit(err.exit_code());
 }
 
+/// Request logs have no severity, service, text or deployment to filter on;
+/// refuse those flags rather than return an unfiltered page that looks filtered.
+fn reject_runtime_only_flags(options: &LogsOptions) {
+    let runtime_only = [
+        ("--error", options.error),
+        ("--severity", options.severity.is_some()),
+        ("--service", !options.services.is_empty()),
+        ("--cron", options.cron.is_some()),
+        ("--search", options.search.is_some()),
+        ("--deployment", options.deployment.is_some()),
+        ("--env", options.env.is_some()),
+        ("--output", options.output.is_some()),
+    ];
+    let mut conflicts: Vec<&str> = runtime_only
+        .iter()
+        .filter(|(_, set)| *set)
+        .map(|(flag, _)| *flag)
+        .collect();
+    // Live polling anchors on the newest request it has seen; a fixed page cannot.
+    if options.live && (options.cursor.is_some() || options.until.is_some()) {
+        conflicts.push("--live with --cursor or --until");
+    }
+    if conflicts.is_empty() {
+        return;
+    }
+    output::error(
+        &format!("--requests does not support {}.", conflicts.join(", ")),
+        &crate::errors::ErrorCode::InvalidArguments,
+        Some("Request logs filter by --since, --until and --cursor; drop the other flags."),
+    );
+    std::process::exit(2);
+}
+
 /// Runtime logs, or the gateway's request logs with `--requests`.
 fn runtime_logs(options: LogsOptions) {
     // Clap rejects these together on one level; options merged from before and
@@ -2555,13 +2594,24 @@ fn runtime_logs(options: LogsOptions) {
         std::process::exit(2);
     }
     if options.requests {
+        reject_runtime_only_flags(&options);
         commands::logs::request_logs(commands::logs::RequestLogsArgs {
             app_flag: options.app,
             tail: options.tail,
             since: options.since,
+            until: options.until,
+            cursor: options.cursor,
             live: options.live,
         });
     } else {
+        if options.until.is_some() {
+            output::error(
+                "--until applies only to --requests.",
+                &crate::errors::ErrorCode::InvalidArguments,
+                Some("Add --requests, or drop --until and page with --cursor."),
+            );
+            std::process::exit(2);
+        }
         let severity = if options.error {
             Some("ERROR".to_string())
         } else {
