@@ -1083,6 +1083,24 @@ mod snapshots {
         assert_eq!(out["data"]["id"], "copy-1", "non-secret kept");
     }
 
+    /// `floo db branch --json`: the branch's connection string is redacted,
+    /// and the marker fires.
+    #[test]
+    fn floo_db_branch_url_redacted() {
+        let _g = lock_default_redact();
+        let payload = json!({"success": true, "data": {
+            "id": "copy-2",
+            "env": "dev",
+            "restored_to": "2026-12-10T17:00:00Z",
+            "expires_at": "2026-12-17T17:00:00Z",
+            "database_url": "postgresql://app.tunnel:postgres-backed-pass-bd7fb@door:5432/app?sslmode=require"
+        }});
+        let out = through_print_json(payload);
+        assert!(collect_leaks(&out).is_empty(), "branch URL leaked");
+        assert_eq!(out["contains_secrets"], true);
+        assert_eq!(out["data"]["id"], "copy-2", "non-secret kept");
+    }
+
     /// `floo db restore --new --json --reveal-secrets` keeps the URL,
     /// with the marker still set.
     #[test]
