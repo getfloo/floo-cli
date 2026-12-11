@@ -16,7 +16,7 @@ jobs:
   build:
     # PR builds run on floo Runners; a tag's build, which publish uploads to
     # PyPI, stays on a GitHub-hosted runner.
-    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-latest' || 'floo-2vcpu-ubuntu-2404' }}
+    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-latest' || 'floo-2vcpu-4gib-ubuntu-2404' }}
     defaults:
       run:
         working-directory: python/langchain-floo
