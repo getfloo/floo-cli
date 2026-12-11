@@ -33,17 +33,17 @@ jobs:
             name: floo-aarch64-apple-darwin
             binary: floo-local
           - target: x86_64-unknown-linux-musl
-            os: floo-4vcpu-8gib-ubuntu-2404
+            os: floo-4vcpu-ubuntu-2404
             name: floo-x86_64-unknown-linux-musl
             binary: floo-local
           - target: aarch64-unknown-linux-musl
-            os: floo-4vcpu-8gib-ubuntu-2404
+            os: floo-4vcpu-ubuntu-2404
             name: floo-aarch64-unknown-linux-musl
             binary: floo-local
           # Cross-compiled with cargo-xwin, which fetches Microsoft's CRT and SDK and accepts
           # their license (Patrick 2026-12-11): the same msvc binary the updater asks for.
           - target: x86_64-pc-windows-msvc
-            os: floo-4vcpu-8gib-ubuntu-2404
+            os: floo-4vcpu-ubuntu-2404
             name: floo-x86_64-pc-windows-msvc
             binary: floo-local.exe
 
@@ -119,7 +119,7 @@ jobs:
     needs: build
     # A dispatch from a branch must never publish: the release is named after the ref.
     if: startsWith(github.ref, 'refs/tags/')
-    runs-on: floo-2vcpu-4gib-ubuntu-2404
+    runs-on: floo-2vcpu-ubuntu-2404
     # The signing key lives in this environment, which only release tags may use.
     environment: release
     permissions:
