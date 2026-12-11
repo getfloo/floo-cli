@@ -1,6 +1,7 @@
-//! `floo db restore --new` and `floo db copies`: a floo Postgres database
-//! restored to an earlier time into a new database beside the original, which
-//! keeps running and is never changed.
+//! `floo db branch`, `floo db restore --new` and `floo db copies`: a floo
+//! Postgres database copied, as it is now or as it was at an earlier time,
+//! into a new database beside the original, which keeps running and is never
+//! changed.
 
 use std::process;
 
@@ -42,20 +43,47 @@ pub fn restore_new(app_flag: Option<&str>, name: Option<&str>, environment: &str
         return;
     }
 
+    made(app_flag, name, environment, Some(&at));
+}
+
+/// Copy the environment's database, as it is now, into a new one: a branch.
+pub fn branch(app_flag: Option<&str>, name: Option<&str>, environment: &str) {
+    if output::is_dry_run_mode() {
+        output::dry_run_preview(
+            &format!(
+                "Would copy the {environment} database, as it is now, into a new database. The original would keep running unchanged."
+            ),
+            serde_json::json!({
+                "action": "db_branch",
+                "app": app_flag,
+                "env": environment,
+                "destructive": false,
+            }),
+        );
+        return;
+    }
+    made(app_flag, name, environment, None);
+}
+
+/// Make the copy (as it was at `at`, or as it is now) and print its connection string once.
+fn made(app_flag: Option<&str>, name: Option<&str>, environment: &str, at: Option<&str>) {
     super::require_auth();
     let client = super::init_client(None);
     let (app_id, app_name) = super::resolve_app_from_config(&client, app_flag);
     let service = resolve_postgres(&client, &app_id, &app_name, name);
     if !output::is_json_mode() {
-        output::info(
-            &format!(
+        let doing = match at {
+            Some(at) => format!(
                 "Restoring the {environment} database of '{app_name}', as it was at {at}, into a new database. This can take a few minutes..."
             ),
-            None,
-        );
+            None => format!(
+                "Copying the {environment} database of '{app_name}', as it is now, into a new database..."
+            ),
+        };
+        output::info(&doing, None);
     }
     let copy = client
-        .create_postgres_copy(&app_id, &service.id, environment, &at)
+        .create_postgres_copy(&app_id, &service.id, environment, at)
         .unwrap_or_else(|e| api_failed(&e));
     let id = field(&copy, "id");
     if output::is_json_mode() {

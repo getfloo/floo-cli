@@ -2482,6 +2482,23 @@ fn test_dry_run_env_set() {
 }
 
 #[test]
+fn test_dry_run_db_branch() {
+    floo()
+        .args(["--json", "--dry-run", "db", "branch", "--app", "test"])
+        .env("HOME", "/tmp/floo-test-nonexistent")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""action":"db_branch"#));
+    floo()
+        .args(["--dry-run", "db", "branch", "--app", "test"])
+        .env("HOME", "/tmp/floo-test-nonexistent")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Dry run"))
+        .stderr(predicate::str::contains("Would copy the dev database"));
+}
+
+#[test]
 fn test_dry_run_env_set_is_secret_flags() {
     // The requested is_secret flows into the dry-run payload and the human
     // preview, so the operator sees it before committing. No flag leaves
