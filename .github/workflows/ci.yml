@@ -30,7 +30,7 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: floo-4vcpu-ubuntu-2404
     timeout-minutes: 20
 
     steps:
@@ -72,6 +72,10 @@ jobs:
       - name: Run installer script e2e
         run: bash tests/install_script_e2e.sh
 
+      # floo Runners' image has no Node (GitHub's hosted image does).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
       - name: Run npx launcher tests
         run: node --test
         working-directory: npm/getfloo
@@ -93,7 +97,7 @@ jobs:
   # it out of pr-check's `needs` is deliberate — see the speed targets in the
   # monorepo's docs/knowledge/domains/testing.md.
   coverage:
-    runs-on: ubuntu-latest
+    runs-on: floo-4vcpu-ubuntu-2404
     timeout-minutes: 30
     if: github.event_name != 'pull_request'
     steps:
@@ -124,7 +128,7 @@ jobs:
   # to `needs:` and its result to the assertion — the context name never
   # changes. `coverage` is intentionally absent (informational lane, above).
   pr-check:
-    runs-on: ubuntu-latest
+    runs-on: floo-2vcpu-ubuntu-2404
     needs: [test]
     if: always()
     steps:
