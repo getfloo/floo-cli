@@ -887,10 +887,7 @@ impl FlooClient {
         }
         // Omitted, the API keeps a secret's stored hosts.
         if !allowed_hosts.is_empty() {
-            body.as_object_mut().unwrap().insert(
-                "allowed_hosts".to_string(),
-                serde_json::json!(allowed_hosts),
-            );
+            body["allowed_hosts"] = serde_json::json!(allowed_hosts);
         }
         let resp = self.post_json(&format!("/v1/apps/{app_id}/env?env={env}"), &body)?;
         self.handle_response(resp)
