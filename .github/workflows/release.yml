@@ -22,24 +22,28 @@ jobs:
     strategy:
       matrix:
         include:
+          # Apple's SDK runs only on a Mac: the macOS binaries build on a runner Patrick's
+          # Mac registers for a tag (label floo-cli-mac), never on GitHub's (Patrick 2026-12-11).
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: floo-cli-mac
             name: floo-x86_64-apple-darwin
             binary: floo-local
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: floo-cli-mac
             name: floo-aarch64-apple-darwin
             binary: floo-local
           - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
+            os: floo-4vcpu-8gib-ubuntu-2404
             name: floo-x86_64-unknown-linux-musl
             binary: floo-local
           - target: aarch64-unknown-linux-musl
-            os: ubuntu-latest
+            os: floo-4vcpu-8gib-ubuntu-2404
             name: floo-aarch64-unknown-linux-musl
             binary: floo-local
+          # Cross-compiled with cargo-xwin, which fetches Microsoft's CRT and SDK and accepts
+          # their license (Patrick 2026-12-11): the same msvc binary the updater asks for.
           - target: x86_64-pc-windows-msvc
-            os: windows-latest
+            os: floo-4vcpu-8gib-ubuntu-2404
             name: floo-x86_64-pc-windows-msvc
             binary: floo-local.exe
 
@@ -64,31 +68,37 @@ jobs:
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
+      - name: Install cargo-xwin and LLVM (Windows)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang lld llvm
+          cargo install cargo-xwin --locked --version 0.24.2
+
       - name: Build (native)
-        if: matrix.target != 'aarch64-unknown-linux-musl'
+        if: matrix.target != 'aarch64-unknown-linux-musl' && matrix.target != 'x86_64-pc-windows-msvc'
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Build (cross)
         if: matrix.target == 'aarch64-unknown-linux-musl'
+        env:
+          # Docker's bridge inside a floo runner stalls downloads; the host's network does not.
+          CROSS_CONTAINER_OPTS: --network host
         run: cross build --release --target ${{ matrix.target }}
 
-      - name: Strip binary (Unix)
-        if: runner.os != 'Windows' && matrix.target != 'aarch64-unknown-linux-musl'
+      - name: Build (Windows, cargo-xwin)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: cargo xwin build --release --target ${{ matrix.target }}
+
+      - name: Strip binary (macOS, Linux x86_64)
+        if: matrix.target != 'aarch64-unknown-linux-musl' && matrix.target != 'x86_64-pc-windows-msvc'
         run: strip target/${{ matrix.target }}/release/${{ matrix.binary }}
 
-      - name: Package binary (Unix)
-        if: runner.os != 'Windows'
+      - name: Package binary
         run: |
-          cp target/${{ matrix.target }}/release/${{ matrix.binary }} ${{ matrix.name }}
-          shasum -a 256 ${{ matrix.name }} > ${{ matrix.name }}.sha256
-
-      - name: Package binary (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.binary }}" "${{ matrix.name }}.exe"
-          $hash = (Get-FileHash "${{ matrix.name }}.exe" -Algorithm SHA256).Hash.ToLower()
-          "$hash  ${{ matrix.name }}.exe" | Out-File -Encoding ascii "${{ matrix.name }}.exe.sha256"
+          out=${{ matrix.name }}
+          case "${{ matrix.binary }}" in *.exe) out="$out.exe" ;; esac
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "$out"
+          shasum -a 256 "$out" > "$out.sha256"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -109,7 +119,7 @@ jobs:
     needs: build
     # A dispatch from a branch must never publish: the release is named after the ref.
     if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
+    runs-on: floo-2vcpu-4gib-ubuntu-2404
     # The signing key lives in this environment, which only release tags may use.
     environment: release
     permissions:
