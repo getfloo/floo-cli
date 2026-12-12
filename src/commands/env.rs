@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process;
 
-use crate::api_client::FlooClient;
+use crate::api_client::{EnvVarStorage, FlooClient};
 use crate::api_types::ListEnvVarsResponse;
 use crate::deploy_status;
 use crate::errors::{ErrorCode, FlooError};
@@ -537,8 +537,9 @@ pub fn set(
     restart: bool,
     env: &str,
     value_source: &ValueSource,
-    secret: Option<bool>,
+    storage: &EnvVarStorage,
 ) {
+    let secret = storage.is_secret;
     let from_side_channel = !matches!(value_source, ValueSource::Inline);
 
     // Resolve the key. With `--stdin` / `--value-file` the positional is the
@@ -599,6 +600,7 @@ pub fn set(
                 "env": env,
                 "will_restart": restart,
                 "is_secret": secret,
+                "allowed_hosts": storage.allowed_hosts,
                 "value_source": match value_source {
                     ValueSource::Stdin => "stdin",
                     ValueSource::File(_) => "file",
@@ -674,7 +676,7 @@ pub fn set(
 
     let mut results: Vec<serde_json::Value> = Vec::new();
     for (index, (service_id, service_name)) in targets.iter().enumerate() {
-        match client.set_env_var(&app_id, &key, &value, service_id.as_deref(), env, secret) {
+        match client.set_env_var(&app_id, &key, &value, service_id.as_deref(), env, storage) {
             Ok(result) => {
                 let target = format_target(&app_name, service_name.as_deref());
                 let marker = if result.is_secret { " (secret)" } else { "" };

@@ -2352,6 +2352,47 @@ fn test_env_set_sends_requested_is_secret() {
 }
 
 #[test]
+fn test_env_set_sends_allowed_hosts() {
+    // A sandbox's `Secret.from_name` is refused a secret with no allowed hosts,
+    // so the CLI must be able to set them: repeated or comma-separated.
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _resolve = mock_resolve_app(&mut server);
+    let _services = mock_list_services_one(&mut server);
+    let set = mock_env_set_matching(
+        &mut server,
+        Matcher::Json(serde_json::json!({
+            "key": "API_KEY",
+            "value": "v",
+            "service_id": TEST_SERVICE_ID,
+            "is_secret": true,
+            "allowed_hosts": ["api.openai.com", "*.stripe.com", "example.com"],
+        })),
+        200,
+        set_env_response_body(),
+    );
+
+    floo()
+        .args([
+            "--json",
+            "env",
+            "set",
+            "API_KEY=v",
+            "--app",
+            TEST_APP_NAME,
+            "--secret",
+            "--allowed-host",
+            "api.openai.com,*.stripe.com",
+            "--allowed-host",
+            "example.com",
+        ])
+        .env("HOME", home.path())
+        .assert()
+        .success();
+    set.assert();
+}
+
+#[test]
 fn test_env_get_secret_explains_it_cannot_be_read_back() {
     let mut server = Server::new();
     let home = setup_config(&server);
