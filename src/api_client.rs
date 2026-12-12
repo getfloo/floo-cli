@@ -27,6 +27,8 @@ fn timezone_header() -> reqwest::header::HeaderMap {
 
 /// The longest `floo sandboxes create` waits: an image's first build, under the API's own limit.
 const SANDBOX_CREATE_WAIT: Duration = Duration::from_secs(26 * 60);
+/// An app create waits on GitHub making its repository, up to the API's 30 s for a template.
+const APP_CREATE_WAIT: Duration = Duration::from_secs(120);
 /// A copy restores within 15 minutes on the API, after its database's log is carried.
 const POSTGRES_COPY_WAIT: Duration = Duration::from_secs(30 * 60);
 
@@ -278,10 +280,22 @@ impl FlooClient {
     }
 
     /// Create an app with its code source in one call; a refused source creates nothing.
+    ///
+    /// A create the API may have finished without its answer arriving (the wait ran out,
+    /// the connection dropped, a 5xx) is settled by looking the app up by name, so an
+    /// app that was made is never reported as a failed create.
     pub fn create_app_with_source(&self, name: &str, source: &Value) -> Result<App, FlooApiError> {
         let body = serde_json::json!({"name": name, "source": source});
-        let response = self.post_json("/v1/apps", &body)?;
-        self.handle_response(response)
+        let request = self.client.post(self.url("/v1/apps")).json(&body);
+        let created = self
+            .send_waiting(request, APP_CREATE_WAIT)
+            .and_then(|response| self.handle_response(response));
+        match created {
+            Err(error) if error.status_code == 0 || error.status_code >= 500 => {
+                crate::resolve::resolve_app(self, name).map_err(|_| error)
+            }
+            answered => answered,
+        }
     }
 
     /// Make a GitHub repo the app's source; a hosted app moves to it.
