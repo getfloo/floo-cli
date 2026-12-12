@@ -72,7 +72,9 @@ impl FlooClient {
             client,
             base_url: config.api_url.clone(),
             api_key: config.api_key.clone(),
-            default_org: config.default_org.clone(),
+            default_org: crate::config::org_for_this_command()
+                .map(str::to_string)
+                .or(config.default_org),
         })
     }
 

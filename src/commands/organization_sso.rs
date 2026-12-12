@@ -18,16 +18,16 @@ struct OrganizationContext {
     config: FlooConfig,
 }
 
-pub fn status(org_selector: Option<&str>) {
-    let context = resolve_organization(org_selector);
+pub fn status() {
+    let context = resolve_organization();
     match context.client.get_organization_sso_status(&context.org.id) {
         Ok(status) => render_status(&context.org, &status),
         Err(error) => exit_api_error(error, Some(&context.org)),
     }
 }
 
-pub fn doctor(org_selector: Option<&str>) {
-    let context = resolve_organization(org_selector);
+pub fn doctor() {
+    let context = resolve_organization();
     match context.client.get_organization_sso_doctor(&context.org.id) {
         Ok(doctor) => {
             let healthy = doctor.provider_reachability
@@ -47,8 +47,8 @@ pub fn doctor(org_selector: Option<&str>) {
     }
 }
 
-pub fn portal(org_selector: Option<&str>, no_browser: bool, directory: bool) {
-    let context = resolve_organization(org_selector);
+pub fn portal(no_browser: bool, directory: bool) {
+    let context = resolve_organization();
     match context
         .client
         .create_organization_sso_portal(&context.org.id, directory)
@@ -72,16 +72,16 @@ pub fn portal(org_selector: Option<&str>, no_browser: bool, directory: bool) {
     }
 }
 
-pub fn enforce(org_selector: Option<&str>, no_browser: bool) {
-    browser_handoff(org_selector, "enable", no_browser);
+pub fn enforce(no_browser: bool) {
+    browser_handoff("enable", no_browser);
 }
 
-pub fn disable_enforcement(org_selector: Option<&str>, no_browser: bool) {
-    browser_handoff(org_selector, "disable", no_browser);
+pub fn disable_enforcement(no_browser: bool) {
+    browser_handoff("disable", no_browser);
 }
 
-fn browser_handoff(org_selector: Option<&str>, action: &str, no_browser: bool) {
-    let context = resolve_organization(org_selector);
+fn browser_handoff(action: &str, no_browser: bool) {
+    let context = resolve_organization();
     if let Err(error) = context.client.get_organization_sso_doctor(&context.org.id) {
         exit_api_error(error, Some(&context.org));
     }
@@ -111,35 +111,16 @@ fn browser_handoff(org_selector: Option<&str>, action: &str, no_browser: bool) {
     }
 }
 
-fn resolve_organization(selector: Option<&str>) -> OrganizationContext {
+/// The org this command acts in: `--org`'s, else the saved one, else the API's default.
+fn resolve_organization() -> OrganizationContext {
     super::require_auth();
     let mut config = load_config();
-    let mut discovery_config = config.clone();
-    if selector.is_some() {
-        discovery_config.default_org = None;
-    }
-    let discovery_client = super::init_client(Some(discovery_config));
-    let org = match selector {
-        Some(value) => {
-            let orgs = discovery_client.list_orgs().unwrap_or_else(|error| {
-                exit_api_error(error, None);
-            });
-            orgs.orgs
-                .into_iter()
-                .find(|org| org.id == value || org.slug.as_deref() == Some(value))
-                .unwrap_or_else(|| {
-                    output::error(
-                        &format!("Organization '{value}' not found."),
-                        &ErrorCode::from_api("ORG_NOT_FOUND"),
-                        Some("Run 'floo orgs switch <slug-or-id>' or choose an organization you belong to."),
-                    );
-                    process::exit(1);
-                })
-        }
-        None => discovery_client.get_org_me().unwrap_or_else(|error| {
+    let org = super::init_client(Some(config.clone()))
+        .get_org_me()
+        .unwrap_or_else(|error| {
             exit_api_error(error, None);
-        }),
-    };
+        });
+    // SSO calls name the org in the header too, exactly as resolved.
     config.default_org = Some(org.id.clone());
     let client = super::init_client(Some(config.clone()));
     OrganizationContext {

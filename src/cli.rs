@@ -28,6 +28,12 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub reveal_secrets: bool,
 
+    /// Run this one command in another org you belong to (slug or ID).
+    /// Unlike `floo orgs switch`, nothing is saved: other shells and later
+    /// commands keep the saved org.
+    #[arg(long, global = true, value_name = "SLUG_OR_ID")]
+    pub org: Option<String>,
+
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -967,18 +973,10 @@ pub enum OrgsCommands {
 #[derive(Subcommand)]
 pub enum OrganizationSsoCommands {
     /// Show the live SSO connection and enforcement state.
-    Status {
-        /// Organization slug or ID. Uses the current organization when omitted.
-        #[arg(long)]
-        org: Option<String>,
-    },
+    Status,
 
     /// Open a short-lived provider setup portal.
     Portal {
-        /// Organization slug or ID. Uses the current organization when omitted.
-        #[arg(long)]
-        org: Option<String>,
-
         /// Print the portal URL without opening a browser.
         #[arg(long)]
         no_browser: bool,
@@ -986,10 +984,6 @@ pub enum OrganizationSsoCommands {
 
     /// Open a short-lived portal to connect or manage the SCIM directory.
     Directory {
-        /// Organization slug or ID. Uses the current organization when omitted.
-        #[arg(long)]
-        org: Option<String>,
-
         /// Print the portal URL without opening a browser.
         #[arg(long)]
         no_browser: bool,
@@ -997,10 +991,6 @@ pub enum OrganizationSsoCommands {
 
     /// Verify with SSO in the dashboard and enable enforcement.
     Enforce {
-        /// Organization slug or ID. Uses the current organization when omitted.
-        #[arg(long)]
-        org: Option<String>,
-
         /// Print the dashboard handoff URL without opening a browser.
         #[arg(long)]
         no_browser: bool,
@@ -1011,21 +1001,13 @@ pub enum OrganizationSsoCommands {
     Enforcement(OrganizationSsoEnforcementCommands),
 
     /// Diagnose provider reachability and current credential compatibility.
-    Doctor {
-        /// Organization slug or ID. Uses the current organization when omitted.
-        #[arg(long)]
-        org: Option<String>,
-    },
+    Doctor,
 }
 
 #[derive(Subcommand)]
 pub enum OrganizationSsoEnforcementCommands {
     /// Verify with SSO in the dashboard and make SSO optional.
     Disable {
-        /// Organization slug or ID. Uses the current organization when omitted.
-        #[arg(long)]
-        org: Option<String>,
-
         /// Print the dashboard handoff URL without opening a browser.
         #[arg(long)]
         no_browser: bool,
@@ -2735,6 +2717,10 @@ pub fn run() {
         return;
     }
 
+    if let Some(org) = &cli.org {
+        commands::orgs::use_for_this_command(org);
+    }
+
     let do_version_check = should_check_version(&cli);
     if do_version_check {
         crate::version_check::apply_staged_update(VERSION);
@@ -2917,26 +2903,22 @@ pub fn run() {
             OrgsCommands::Invite { email, role } => commands::orgs::invite(&email, &role),
             OrgsCommands::Switch { org_slug } => commands::orgs::switch(&org_slug),
             OrgsCommands::Sso(sso_sub) => match sso_sub {
-                OrganizationSsoCommands::Status { org } => {
-                    commands::organization_sso::status(org.as_deref())
+                OrganizationSsoCommands::Status => commands::organization_sso::status(),
+                OrganizationSsoCommands::Portal { no_browser } => {
+                    commands::organization_sso::portal(no_browser, false)
                 }
-                OrganizationSsoCommands::Portal { org, no_browser } => {
-                    commands::organization_sso::portal(org.as_deref(), no_browser, false)
+                OrganizationSsoCommands::Directory { no_browser } => {
+                    commands::organization_sso::portal(no_browser, true)
                 }
-                OrganizationSsoCommands::Directory { org, no_browser } => {
-                    commands::organization_sso::portal(org.as_deref(), no_browser, true)
-                }
-                OrganizationSsoCommands::Enforce { org, no_browser } => {
-                    commands::organization_sso::enforce(org.as_deref(), no_browser)
+                OrganizationSsoCommands::Enforce { no_browser } => {
+                    commands::organization_sso::enforce(no_browser)
                 }
                 OrganizationSsoCommands::Enforcement(enforcement_sub) => match enforcement_sub {
-                    OrganizationSsoEnforcementCommands::Disable { org, no_browser } => {
-                        commands::organization_sso::disable_enforcement(org.as_deref(), no_browser)
+                    OrganizationSsoEnforcementCommands::Disable { no_browser } => {
+                        commands::organization_sso::disable_enforcement(no_browser)
                     }
                 },
-                OrganizationSsoCommands::Doctor { org } => {
-                    commands::organization_sso::doctor(org.as_deref())
-                }
+                OrganizationSsoCommands::Doctor => commands::organization_sso::doctor(),
             },
         },
 

@@ -303,6 +303,66 @@ fn test_apps_list_json() {
 }
 
 #[test]
+fn test_org_flag_runs_one_command_in_that_org_and_saves_nothing() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let config_path = home.path().join(".floo-local").join("config.json");
+    let saved_before = std::fs::read_to_string(&config_path).unwrap();
+    let _orgs = server
+        .mock("GET", "/v1/orgs")
+        .match_header("x-floo-org-id", Matcher::Missing)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(format!(r#"{{"orgs":[{}],"total":1}}"#, org_json()))
+        .create();
+    let apps = server
+        .mock("GET", "/v1/apps")
+        .match_query(Matcher::Any)
+        .match_header("x-floo-org-id", TEST_ORG_ID)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(format!(r#"{{"apps":[{app}]}}"#, app = app_json()))
+        .expect(2)
+        .create();
+
+    // Before the subcommand or after it: the flag is global.
+    for args in [
+        ["--json", "--org", "test-org", "apps", "list"],
+        ["--json", "apps", "list", "--org", TEST_ORG_ID],
+    ] {
+        floo()
+            .args(args)
+            .env("HOME", home.path())
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(TEST_APP_NAME));
+    }
+    apps.assert();
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), saved_before);
+}
+
+#[test]
+fn test_org_flag_unknown_org_fails_before_the_command() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _orgs = server
+        .mock("GET", "/v1/orgs")
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(format!(r#"{{"orgs":[{}],"total":1}}"#, org_json()))
+        .create();
+    let apps = server.mock("GET", "/v1/apps").expect(0).create();
+
+    floo()
+        .args(["--json", "--org", "another-org", "apps", "list"])
+        .env("HOME", home.path())
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(r#""code":"ORG_NOT_FOUND""#));
+    apps.assert();
+}
+
+#[test]
 fn test_api_requests_name_the_cli_release() {
     let mut server = Server::new();
     let home = setup_config(&server);
@@ -909,6 +969,13 @@ fn test_orgs_sso_disable_explicit_slug_resolves_and_targets_that_org() {
         .with_status(200)
         .with_header("content-type", "application/json")
         .with_body(format!(r#"{{"orgs":[{}],"total":1}}"#, org_json()))
+        .create();
+    let _org = server
+        .mock("GET", "/v1/orgs/me")
+        .match_header("x-floo-org-id", TEST_ORG_ID)
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(org_json())
         .create();
     let _doctor = server
         .mock(
