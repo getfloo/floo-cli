@@ -580,3 +580,48 @@ fn a_call_floo_did_not_make_while_the_host_restarts_is_made_again() {
     restarting.assert();
     listed.assert();
 }
+
+#[test]
+fn create_sends_the_preset_it_names_and_refuses_one_beside_a_dockerfile() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let created = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .match_body(Matcher::PartialJsonString(
+            r#"{"app":"agents","size":"medium","preset":"browser","image":null}"#.to_string(),
+        ))
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_body(format!(
+            r#"{{"id":"{SANDBOX}","app_id":"00000000-0000-0000-0000-000000000001","app_name":"agents"}}"#
+        ))
+        .expect(1)
+        .create();
+
+    floo()
+        .args(["sandboxes", "create", "--app", "agents", "--size", "medium"])
+        .args(["--preset", "browser"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(format!("{SANDBOX}\n"));
+    floo()
+        .args([
+            "sandboxes",
+            "create",
+            "--app",
+            "agents",
+            "--preset",
+            "audio",
+        ])
+        .args(["--image-file", "Dockerfile"])
+        .env("HOME", home.path())
+        .assert()
+        .failure();
+    floo()
+        .args(["sandboxes", "create", "--app", "agents", "--preset", "gpu"])
+        .env("HOME", home.path())
+        .assert()
+        .failure();
+    created.assert();
+}

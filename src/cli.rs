@@ -2097,9 +2097,16 @@ pub enum SandboxesCommands {
         app: String,
 
         /// A Dockerfile to build its image from. Default: Debian with Python
-        /// 3.13, pip, uv, a compiler, matplotlib, numpy and pandas.
-        #[arg(long, value_name = "FILE")]
+        /// 3.13, pip, uv, a compiler, git, matplotlib, numpy, pandas, soundfile
+        /// and soxr.
+        #[arg(long, value_name = "FILE", conflicts_with = "preset")]
         image_file: Option<String>,
+
+        /// An image floo keeps ready, instead of --image-file: audio (the default
+        /// plus ffmpeg, and torch, torchaudio and torchcodec for CPUs) or browser
+        /// (the default plus Playwright and Chromium; needs --size medium or large).
+        #[arg(long, value_parser = ["audio", "browser"])]
+        preset: Option<String>,
 
         /// small (1 vCPU, 512 MiB), medium (2 vCPUs, 2 GiB) or large (4 vCPUs, 4 GiB).
         #[arg(long, default_value = "small", value_parser = ["small", "medium", "large"])]
@@ -3284,6 +3291,7 @@ pub fn run() {
             SandboxesCommands::Create {
                 app,
                 image_file,
+                preset,
                 size,
                 timeout,
                 env,
@@ -3296,6 +3304,7 @@ pub fn run() {
             } => commands::sandboxes::create(&commands::sandboxes::CreateArgs {
                 app: &app,
                 image_file: image_file.as_deref(),
+                preset: preset.as_deref(),
                 size: &size,
                 timeout,
                 env: &env,
