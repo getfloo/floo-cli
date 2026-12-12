@@ -495,3 +495,25 @@ fn a_create_that_answers_a_server_error_and_made_nothing_reports_the_error() {
     let reply: Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(reply["error"]["code"], "PROJECT_SETUP_FAILED");
 }
+
+#[test]
+fn a_create_that_answers_a_server_error_does_not_take_an_app_on_another_repo() {
+    let mut server = Server::new();
+    let env = setup(&server);
+    let _not_yet = mock_apps(&mut server, json!([])).expect(1);
+    let _access = mock_access(&mut server, json!({"accessible": true}));
+    let _created = server
+        .mock("POST", "/v1/apps")
+        .with_status(500)
+        .with_header("content-type", "application/json")
+        .with_body(json!({"detail": "Internal Server Error"}).to_string())
+        .create();
+    let _other = mock_apps(
+        &mut server,
+        json!([app_with(
+            json!({"kind": "github", "repo": "acme/other", "branch": "main"})
+        )]),
+    );
+
+    floo(&env, &[TARGET]).assert().failure();
+}
