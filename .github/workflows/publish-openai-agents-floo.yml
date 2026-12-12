@@ -20,7 +20,7 @@ env:
 jobs:
   build:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_ON_GITHUB == 'true' && 'ubuntu-latest' || 'floo-2vcpu-4gib-ubuntu-2404' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -51,7 +51,7 @@ jobs:
 
   publish:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_ON_GITHUB == 'true' && 'ubuntu-latest' || 'floo-2vcpu-4gib-ubuntu-2404' }}
     timeout-minutes: 10
     environment: pypi
     permissions:
