@@ -116,7 +116,7 @@ against the live Clap tree.
 
 ## Release Flow
 
-1. Tag `v*` on main branch
+1. Once Patrick approves the tag in words ("I approve v<tag>"), dispatch **Cut release** (`cut-release.yml`) on main: it creates the `v*` tag on main's head (or the `sha` input) and starts `release.yml` at that tag. No one pushes a release tag by hand. The same workflow cuts the Python packages' tags (`package` input) from their `pyproject.toml` versions.
 2. CI builds binaries for 5 targets (macOS x86/arm, Linux x86/arm, Windows x86)
 3. GitHub Release created with binaries + SHA256 checksums + RSA signatures
 4. Slack `#releases` ping fires (mirrors the platform's deploy.yml notification — gated on `secrets.SLACK_RELEASES_WEBHOOK`; skips with a warning if unset, fails the release if Slack rejects the post)

@@ -8,6 +8,8 @@ on:
   push:
     tags:
       - "langchain-floo-v*"
+  # Cut release (cut-release.yml) starts it at the tag it makes.
+  workflow_dispatch:
 
 permissions:
   contents: read
