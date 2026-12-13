@@ -435,3 +435,85 @@ fn an_app_that_does_not_exist_yet_is_created_on_the_repo() {
     let reply: Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(reply["data"]["source"]["repo"], TARGET);
 }
+
+#[test]
+fn a_create_that_answers_a_server_error_after_making_the_app_reports_the_app() {
+    let mut server = Server::new();
+    let env = setup(&server);
+    let not_yet = mock_apps(&mut server, json!([])).expect(1);
+    let _access = mock_access(&mut server, json!({"accessible": true}));
+    let created = server
+        .mock("POST", "/v1/apps")
+        .with_status(500)
+        .with_header("content-type", "application/json")
+        .with_body(json!({"detail": "Internal Server Error"}).to_string())
+        .create();
+    let made = mock_apps(
+        &mut server,
+        json!([app_with(
+            json!({"kind": "github", "repo": TARGET, "branch": "main"})
+        )]),
+    );
+
+    let output = floo(&env, &[TARGET])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    not_yet.assert();
+    created.assert();
+    made.assert();
+    let reply: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(reply["data"]["source"]["repo"], TARGET);
+}
+
+#[test]
+fn a_create_that_answers_a_server_error_and_made_nothing_reports_the_error() {
+    let mut server = Server::new();
+    let env = setup(&server);
+    let _apps = mock_apps(&mut server, json!([]));
+    let _access = mock_access(&mut server, json!({"accessible": true}));
+    let _created = server
+        .mock("POST", "/v1/apps")
+        .with_status(502)
+        .with_header("content-type", "application/json")
+        .with_body(
+            json!({"detail": {"code": "PROJECT_SETUP_FAILED", "message": "No app was created."}})
+                .to_string(),
+        )
+        .create();
+
+    let output = floo(&env, &[TARGET])
+        .assert()
+        .failure()
+        .get_output()
+        .stdout
+        .clone();
+
+    let reply: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(reply["error"]["code"], "PROJECT_SETUP_FAILED");
+}
+
+#[test]
+fn a_create_that_answers_a_server_error_does_not_take_an_app_on_another_repo() {
+    let mut server = Server::new();
+    let env = setup(&server);
+    let _not_yet = mock_apps(&mut server, json!([])).expect(1);
+    let _access = mock_access(&mut server, json!({"accessible": true}));
+    let _created = server
+        .mock("POST", "/v1/apps")
+        .with_status(500)
+        .with_header("content-type", "application/json")
+        .with_body(json!({"detail": "Internal Server Error"}).to_string())
+        .create();
+    let _other = mock_apps(
+        &mut server,
+        json!([app_with(
+            json!({"kind": "github", "repo": "acme/other", "branch": "main"})
+        )]),
+    );
+
+    floo(&env, &[TARGET]).assert().failure();
+}
