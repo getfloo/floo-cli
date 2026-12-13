@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -132,6 +133,19 @@ pub(crate) fn dirs_home() -> PathBuf {
         .or_else(|_| env::var("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("~"))
+}
+
+/// The org this one invocation's `--org` named, by id. Set once at startup and
+/// never saved, so it changes nothing for other shells or later commands.
+static ORG_FOR_THIS_COMMAND: OnceLock<String> = OnceLock::new();
+
+pub fn set_org_for_this_command(org_id: String) {
+    // Set once, before any command runs; a second set cannot happen.
+    let _ = ORG_FOR_THIS_COMMAND.set(org_id);
+}
+
+pub fn org_for_this_command() -> Option<&'static str> {
+    ORG_FOR_THIS_COMMAND.get().map(String::as_str)
 }
 
 pub fn load_config() -> FlooConfig {

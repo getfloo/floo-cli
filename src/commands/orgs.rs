@@ -222,9 +222,13 @@ pub fn invite(email: &str, role: &str) {
     }
 }
 
-pub fn switch(org_slug: &str) {
+/// The org you belong to whose slug or id is `selector`, or exit ORG_NOT_FOUND.
+/// Asked without the saved org's header, so a stale saved org cannot block it.
+fn find_org_or_exit(selector: &str) -> crate::api_types::OrgResponse {
     super::require_auth();
-    let client = super::init_client(None);
+    let mut config = load_config();
+    config.default_org = None;
+    let client = super::init_client(Some(config));
 
     let orgs = match client.list_orgs() {
         Ok(r) => r,
@@ -233,18 +237,16 @@ pub fn switch(org_slug: &str) {
             process::exit(1);
         }
     };
-
-    let target = orgs
+    let available: Vec<String> = orgs.orgs.iter().filter_map(|o| o.slug.clone()).collect();
+    match orgs
         .orgs
-        .iter()
-        .find(|o| o.slug.as_deref() == Some(org_slug) || o.id == org_slug);
-
-    let target = match target {
-        Some(o) => o,
+        .into_iter()
+        .find(|o| o.slug.as_deref() == Some(selector) || o.id == selector)
+    {
+        Some(org) => org,
         None => {
-            let available: Vec<&str> = orgs.orgs.iter().filter_map(|o| o.slug.as_deref()).collect();
             output::error(
-                &format!("Organization '{org_slug}' not found."),
+                &format!("Organization '{selector}' not found."),
                 &ErrorCode::from_api("ORG_NOT_FOUND"),
                 Some(&format!(
                     "Available orgs: {}",
@@ -257,7 +259,17 @@ pub fn switch(org_slug: &str) {
             );
             process::exit(1);
         }
-    };
+    }
+}
+
+/// `--org`: every API call of this one command acts in that org. Nothing is saved.
+pub fn use_for_this_command(selector: &str) {
+    let org = find_org_or_exit(selector);
+    crate::config::set_org_for_this_command(org.id);
+}
+
+pub fn switch(org_slug: &str) {
+    let target = &find_org_or_exit(org_slug);
 
     let mut config = load_config();
     config.default_org = Some(target.id.clone());

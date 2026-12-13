@@ -12,6 +12,9 @@ use crate::resolve::resolve_app;
 /// The app and push token floo's own git commands pass to `floo git-credential`.
 pub(crate) const GIT_TOKEN_APP_ENV: &str = "FLOO_GIT_APP_ID";
 pub(crate) const GIT_TOKEN_ENV: &str = "FLOO_GIT_TOKEN";
+/// The org a global `--org` named, passed to the `floo git-credential` that git
+/// starts, so the helper asks for the token in that org, not the saved one.
+const GIT_TOKEN_ORG_ENV: &str = "FLOO_GIT_ORG_ID";
 
 fn fail(error: FlooApiError) -> ! {
     let next = if error.status_code == 401 || error.code == "NOT_AUTHENTICATED" {
@@ -122,7 +125,11 @@ pub fn clone(name_or_id: &str, dir: Option<&Path>) {
         shell_quote(&executable)
     );
     let dir = dir.unwrap_or_else(|| Path::new(&app.name));
-    let result = Command::new("git")
+    let mut git = Command::new("git");
+    if let Some(org_id) = crate::config::org_for_this_command() {
+        git.env(GIT_TOKEN_ORG_ENV, org_id);
+    }
+    let result = git
         .arg("clone")
         // Reset inherited helper lists so credential-store/keychains never see
         // the token during git's subsequent credential approval operation.
@@ -238,6 +245,9 @@ pub fn git_credential(operation: &str) {
         ))
     });
     let Some(app_id) = app_id else { return };
+    if let Ok(org_id) = env::var(GIT_TOKEN_ORG_ENV) {
+        crate::config::set_org_for_this_command(org_id);
+    }
     // floo's own git commands fetch the token first and hand it over here.
     let token = match (env::var(GIT_TOKEN_APP_ENV), env::var(GIT_TOKEN_ENV)) {
         (Ok(for_app), Ok(token)) if for_app == app_id => token,
