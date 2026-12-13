@@ -1,7 +1,7 @@
 # Cuts a release tag in CI and starts that tag's publish workflow, so no one pushes a
-# release tag by hand. Patrick's word ("I approve <tag>") is the approval: whoever has it
-# dispatches this on main, and nothing here runs on its own (Patrick 2026-12-13: no
-# auto-release).
+# release tag by hand. A human's word in the running session ("I approve <tag>") is the
+# approval: whoever has it dispatches this on main, and nothing here runs on its own (no
+# auto-release, 2026-12-13).
 #
 #   gh api -X POST repos/getfloo/floo-cli/actions/workflows/cut-release.yml/dispatches \
 #     -f ref=main -f inputs[package]=cli -f inputs[tag]=v2026.12.13
@@ -91,6 +91,13 @@ jobs:
               ;;
           esac
 
+          # A workflow dispatched at the tag runs as the tagged commit has it, so it must take a
+          # dispatch there; otherwise the tag would be made and nothing could start the publish.
+          if [ "$ref_kind" = tag ]; then
+            git show "$sha:.github/workflows/$workflow" | grep -q '^  workflow_dispatch:' \
+              || { echo "::error::$workflow at $sha takes no workflow_dispatch; release a later commit"; exit 1; }
+          fi
+
           if tag_exists "$tag"; then
             echo "::error::$tag already exists; a release tag is taken once (bump the version or take the next date)"
             exit 1
@@ -119,9 +126,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$REF_KIND" = main ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/dispatches" -f ref=main -f "inputs[tag]=$TAG"
+            args=(-f ref=main -f "inputs[tag]=$TAG")
           else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/dispatches" -f "ref=$TAG"
+            args=(-f "ref=$TAG")
           fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/dispatches" "${args[@]}" \
+            || { echo "::error::tag $TAG was made but $WORKFLOW did not start; nothing is published. Start it with: gh api -X POST repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/dispatches ${args[*]}"; exit 1; }
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW"
           echo "Tag $TAG cut; $WORKFLOW started: $url" | tee -a "$GITHUB_STEP_SUMMARY"
