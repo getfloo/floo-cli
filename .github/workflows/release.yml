@@ -22,14 +22,14 @@ jobs:
     strategy:
       matrix:
         include:
-          # Apple's SDK runs only on a Mac: the macOS binaries build on a runner Patrick's
-          # Mac registers for a tag (label floo-cli-mac), never on GitHub's (Patrick 2026-12-11).
+          # Apple's SDK runs only on a Mac, so the macOS binaries build on GitHub's macOS
+          # runners: free for this public repo (Patrick 2026-12-13), and no Mac of ours.
           - target: x86_64-apple-darwin
-            os: floo-cli-mac
+            os: macos-15
             name: floo-x86_64-apple-darwin
             binary: floo-local
           - target: aarch64-apple-darwin
-            os: floo-cli-mac
+            os: macos-15
             name: floo-aarch64-apple-darwin
             binary: floo-local
           - target: x86_64-unknown-linux-musl
