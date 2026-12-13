@@ -123,6 +123,36 @@ fn credential_get_uses_the_token_floo_handed_over_for_that_app_only() {
     mock.assert();
 }
 
+/// A `floo --org B clone` hands B to the helper git starts, so the token is
+/// asked for in B, not in the saved org.
+#[test]
+fn credential_get_asks_in_the_org_the_clone_ran_in() {
+    let mut server = Server::new();
+    let home = setup(&server);
+    let other_org = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    let mock = server
+        .mock("POST", format!("/v1/apps/{APP_ID}/git-token").as_str())
+        .match_header("x-floo-org-id", other_org)
+        .with_status(200)
+        .with_body(
+            json!({
+                "token": TOKEN,
+                "expires_at": "2026-09-09T13:00:00Z",
+                "clone_url": format!("https://github.com/{REPO}.git"),
+            })
+            .to_string(),
+        )
+        .create();
+    floo(&home)
+        .args(["git-credential", "get"])
+        .env("FLOO_GIT_ORG_ID", other_org)
+        .write_stdin(format!("protocol=https\nhost=github.com\npath={REPO}\n\n"))
+        .assert()
+        .success()
+        .stdout(format!("username=x-access-token\npassword={TOKEN}\n\n"));
+    mock.assert();
+}
+
 #[test]
 fn credential_get_only_emits_password_protocol_and_fetches_each_time() {
     let mut server = Server::new();
@@ -387,6 +417,50 @@ mod git_tests {
             mock.assert();
             mock.remove();
         }
+    }
+
+    #[test]
+    fn clone_with_a_global_org_passes_that_org_to_the_credential_helper() {
+        let mut server = Server::new();
+        let home = setup(&server);
+        let bin = home.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let git = bin.join("git");
+        std::fs::write(
+            &git,
+            "#!/bin/sh\nprintf '%s' \"$FLOO_GIT_ORG_ID\" > \"$GIT_ORG_OUT\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let other_org = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+        let orgs = server
+            .mock("GET", "/v1/orgs")
+            .with_status(200)
+            .with_body(
+                json!({"orgs": [{"id": other_org, "name": "Other", "slug": "other"}], "total": 1})
+                    .to_string(),
+            )
+            .create();
+        let mut in_other = app();
+        in_other["org_id"] = json!(other_org);
+        let app_mock = server
+            .mock("GET", format!("/v1/apps/{APP_ID}").as_str())
+            .match_header("x-floo-org-id", other_org)
+            .with_status(200)
+            .with_body(in_other.to_string())
+            .create();
+        floo(&home)
+            .env("PATH", &bin)
+            .env("GIT_ORG_OUT", home.path().join("git-org"))
+            .args(["--org", "other", "clone", APP_ID, "--json"])
+            .assert()
+            .success();
+        assert_eq!(
+            std::fs::read_to_string(home.path().join("git-org")).unwrap(),
+            other_org
+        );
+        orgs.assert();
+        app_mock.assert();
     }
 
     #[test]
