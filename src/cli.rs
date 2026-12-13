@@ -1290,6 +1290,18 @@ pub enum EnvCommands {
         #[arg(long)]
         config: bool,
 
+        /// A host a sandbox may send this secret to, such as api.openai.com
+        /// or *.stripe.com (repeatable, or comma-separated). A sandbox's
+        /// `Secret.from_name` needs at least one. Deployed apps receive the
+        /// value either way.
+        #[arg(
+            long = "allowed-host",
+            value_name = "HOST",
+            value_delimiter = ',',
+            conflicts_with = "config"
+        )]
+        allowed_hosts: Vec<String>,
+
         #[command(flatten)]
         preflight: PreflightArgs,
     },
@@ -3008,6 +3020,7 @@ pub fn run() {
                 value_file,
                 secret,
                 config,
+                allowed_hosts,
                 preflight: _,
             } => {
                 let value_source = if stdin {
@@ -3024,7 +3037,10 @@ pub fn run() {
                     restart,
                     &env,
                     &value_source,
-                    commands::env::requested_is_secret(secret, config),
+                    &crate::api_client::EnvVarStorage {
+                        is_secret: commands::env::requested_is_secret(secret, config),
+                        allowed_hosts: &allowed_hosts,
+                    },
                 )
             }
             EnvCommands::List { app, services, env } => {

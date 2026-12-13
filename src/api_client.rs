@@ -7,6 +7,16 @@ use crate::api_types::*;
 use crate::config::{load_config, FlooConfig};
 use crate::errors::FlooApiError;
 
+/// How `env set` asks the API to store a variable. A field left at its
+/// default (None, no hosts) keeps what the API decides or has stored.
+#[derive(Clone, Copy, Default)]
+pub struct EnvVarStorage<'a> {
+    /// Secret or config; None lets the API choose for a new key.
+    pub is_secret: Option<bool>,
+    /// Hosts a sandbox may send the secret to.
+    pub allowed_hosts: &'a [String],
+}
+
 pub struct FlooClient {
     client: Client,
     base_url: String,
@@ -883,8 +893,12 @@ impl FlooClient {
         value: &str,
         service_id: Option<&str>,
         env: &str,
-        is_secret: Option<bool>,
+        storage: &EnvVarStorage,
     ) -> Result<SetEnvVarResponse, FlooApiError> {
+        let EnvVarStorage {
+            is_secret,
+            allowed_hosts,
+        } = *storage;
         let mut body = serde_json::json!({"key": key, "value": value});
         if let Some(sid) = service_id {
             body.as_object_mut()
@@ -897,6 +911,10 @@ impl FlooClient {
             body.as_object_mut()
                 .unwrap()
                 .insert("is_secret".to_string(), Value::Bool(is_secret));
+        }
+        // Omitted, the API keeps a secret's stored hosts.
+        if !allowed_hosts.is_empty() {
+            body["allowed_hosts"] = serde_json::json!(allowed_hosts);
         }
         let resp = self.post_json(&format!("/v1/apps/{app_id}/env?env={env}"), &body)?;
         self.handle_response(resp)

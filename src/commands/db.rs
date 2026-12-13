@@ -261,7 +261,7 @@ pub fn schema(app_flag: Option<&str>) {
 }
 
 pub(super) const PG_DUMP_INSTALL_HINT: &str = "Install the PostgreSQL 19+ client tools: \
-macOS `brew install libpq && brew link --force libpq`, Debian/Ubuntu `apt install postgresql-client-19`, \
+macOS `brew install libpq` then `export PATH=\"$(brew --prefix libpq)/bin:$PATH\"`, Debian/Ubuntu `apt install postgresql-client-19`, \
 or https://www.postgresql.org/download/";
 
 /// A Postgres connection URL with its password taken out, so the URL can go
