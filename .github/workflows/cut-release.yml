@@ -1,0 +1,127 @@
+# Cuts a release tag in CI and starts that tag's publish workflow, so no one pushes a
+# release tag by hand. Patrick's word ("I approve <tag>") is the approval: whoever has it
+# dispatches this on main, and nothing here runs on its own (Patrick 2026-12-13: no
+# auto-release).
+#
+#   gh api -X POST repos/getfloo/floo-cli/actions/workflows/cut-release.yml/dispatches \
+#     -f ref=main -f inputs[package]=cli -f inputs[tag]=v2026.12.13
+#
+# A tag made with GITHUB_TOKEN starts no `push` workflow, so this dispatches the publish
+# workflow at the tag (a workflow_dispatch from GITHUB_TOKEN does start a run). Release tags
+# are taken once: the `immutable floo-cli release tags` ruleset refuses moving or deleting
+# one, and PyPI takes a version once.
+name: Cut release
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: What to release
+        type: choice
+        options: [cli, langchain-floo, langchain-floo-sandbox, openai-agents-floo]
+        default: cli
+      tag:
+        description: "cli only: the tag, vYYYY.MM.DD or vYYYY.MM.DD.N (empty: today's first free one)"
+        required: false
+        type: string
+      sha:
+        description: Commit on main to release (empty = main's head)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    if: github.ref == 'refs/heads/main'
+    runs-on: floo-2vcpu-4gib-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag
+      actions: write # dispatch the publish workflow at the tag
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PACKAGE: ${{ inputs.package }}
+      TAG_INPUT: ${{ inputs.tag }}
+      SHA_INPUT: ${{ inputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main's history, to check the commit is on it
+
+      - name: Resolve the tag and the commit
+        id: resolve
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse --verify "${SHA_INPUT:-origin/main}^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main \
+            || { echo "::error::$sha is not on main"; exit 1; }
+          tag_exists() { gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$1" --jq '.[].ref' | grep -qx "refs/tags/$1"; }
+
+          case "$PACKAGE" in
+            cli)
+              workflow=release.yml
+              ref_kind=tag
+              tag=$TAG_INPUT
+              if [ -z "$tag" ]; then
+                base="v$(date -u +%Y.%m.%d)"; tag=$base; n=1
+                while tag_exists "$tag"; do tag="$base.$n"; n=$((n + 1)); done
+              fi
+              [[ "$tag" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]] \
+                || { echo "::error::$tag is not vYYYY.MM.DD or vYYYY.MM.DD.N"; exit 1; }
+              ;;
+            langchain-floo|langchain-floo-sandbox|openai-agents-floo)
+              [ -z "$TAG_INPUT" ] \
+                || { echo "::error::$PACKAGE's tag comes from its pyproject.toml version; leave tag empty"; exit 1; }
+              version=$(git show "$sha:python/$PACKAGE/pyproject.toml" \
+                | python3 -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])')
+              tag="$PACKAGE-v$version"
+              case "$PACKAGE" in
+                langchain-floo) workflow=langchain-floo.yml; ref_kind=tag ;;
+                langchain-floo-sandbox) workflow=langchain-floo-sandbox.yml; ref_kind=tag ;;
+                # This one is dispatched on main and told the tag (its own dispatch input).
+                openai-agents-floo) workflow=publish-openai-agents-floo.yml; ref_kind=main ;;
+              esac
+              ;;
+          esac
+
+          if tag_exists "$tag"; then
+            echo "::error::$tag already exists; a release tag is taken once (bump the version or take the next date)"
+            exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "sha=$sha"
+            echo "workflow=$workflow"
+            echo "ref_kind=$ref_kind"
+          } >>"$GITHUB_OUTPUT"
+          echo "Cutting $tag at $sha, then $workflow"
+
+      - name: Create the tag
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SHA" >/dev/null \
+            || { echo "::error::GitHub refused tag $TAG at $SHA (if its workflow files differ from main's, release main's head)"; exit 1; }
+
+      - name: Start the publish workflow
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          WORKFLOW: ${{ steps.resolve.outputs.workflow }}
+          REF_KIND: ${{ steps.resolve.outputs.ref_kind }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_KIND" = main ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/dispatches" -f ref=main -f "inputs[tag]=$TAG"
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/dispatches" -f "ref=$TAG"
+          fi
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW"
+          echo "Tag $TAG cut; $WORKFLOW started: $url" | tee -a "$GITHUB_STEP_SUMMARY"
