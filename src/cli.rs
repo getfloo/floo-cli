@@ -2541,22 +2541,31 @@ fn preflight_flag_in_argv(args: &[OsString]) -> bool {
     false
 }
 
-/// First actionable line of a clap parse error, minus clap's `error:` prefix.
+/// The first paragraph of a clap parse error, minus clap's `error:` prefix.
 /// clap renders multi-line output (`error: …\n\nUsage: …`); the usage block is
-/// a human affordance dropped from the JSON message. Pure so it can be tested
-/// without spawning a process.
+/// a human affordance dropped from the JSON message. The paragraph's indented
+/// lines stay: for a missing argument they are the only place clap names it
+/// (`… were not provided:\n  --app <APP>`). Bracketed hints such as
+/// `[subcommands: …]` are dropped. Pure so it can be tested without spawning a
+/// process.
 fn clap_error_message(err: &clap::Error) -> String {
     let rendered = err.to_string();
-    let first_line = rendered
+    let mut paragraph = rendered
         .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("invalid arguments");
-    first_line
+        .skip_while(|line| line.is_empty())
+        .take_while(|line| !line.is_empty());
+    let first_line = paragraph.next().unwrap_or("invalid arguments");
+    let first_line = first_line
         .strip_prefix("error:")
         .unwrap_or(first_line)
-        .trim()
-        .to_string()
+        .trim();
+    let details: Vec<&str> = paragraph.filter(|line| !line.starts_with('[')).collect();
+    if details.is_empty() {
+        first_line.to_string()
+    } else {
+        format!("{first_line} {}", details.join(", "))
+    }
 }
 
 /// Render a clap parse failure as a JSON error and exit, so agents that always
@@ -4107,6 +4116,21 @@ mod tests {
         assert!(!msg.starts_with("error:"));
         assert!(!msg.contains("Usage:"));
         assert!(!msg.contains("[subcommands:"));
+    }
+
+    #[test]
+    fn clap_error_message_names_the_missing_arguments() {
+        // `floo sandboxes create --json` without --app: clap names the missing
+        // flag only on the indented line under the first, so a message cut to
+        // the first line told an agent nothing it could act on.
+        output::set_json_mode(false);
+        output::set_dry_run_mode(false);
+        let err = parse_err(&["floo", "sandboxes", "create", "--json"]);
+        let msg = clap_error_message(&err);
+        assert_eq!(
+            msg,
+            "the following required arguments were not provided: --app <APP>"
+        );
     }
 
     #[test]
