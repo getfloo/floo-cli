@@ -4123,6 +4123,8 @@ mod tests {
         // `floo sandboxes create --json` without --app: clap names the missing
         // flag only on the indented line under the first, so a message cut to
         // the first line told an agent nothing it could act on.
+        output::set_json_mode(false);
+        output::set_dry_run_mode(false);
         let err = parse_err(&["floo", "sandboxes", "create", "--json"]);
         let msg = clap_error_message(&err);
         assert_eq!(
