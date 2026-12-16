@@ -391,6 +391,39 @@ fn exec_json_reports_a_failed_command_as_not_a_success() {
 }
 
 #[test]
+fn exec_json_reports_a_timeout_as_one() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let _ran = server
+        .mock("POST", format!("/v1/orgs/sandboxes/{SANDBOX}/exec").as_str())
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(
+            r#"{"exit_code":-1,"stdout":"started\n","stderr":"","timed_out":true,"truncated":false}"#,
+        )
+        .create();
+
+    let out = floo()
+        .args(["--json", "sandboxes", "exec", SANDBOX, "--timeout", "5"])
+        .args(["--", "sleep", "60"])
+        .env("HOME", home.path())
+        .assert()
+        .code(255)
+        .get_output()
+        .stdout
+        .clone();
+    let doc: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(doc["success"], false);
+    assert_eq!(doc["error"]["code"], "SANDBOX_COMMAND_TIMED_OUT");
+    assert_eq!(
+        doc["error"]["message"],
+        "The command ran past its 5 s timeout and was ended."
+    );
+    assert_eq!(doc["data"]["timed_out"], true);
+    assert_eq!(doc["data"]["stdout"], "started\n");
+}
+
+#[test]
 fn cp_of_an_empty_file_warns_and_says_so() {
     let mut server = Server::new();
     let home = setup_config(&server);
