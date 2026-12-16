@@ -1569,6 +1569,44 @@ fn validate_preflight(
     findings
 }
 
+/// `[environments.<env>.cron.<name>]` must name a declared `[cron.<name>]` and carry a
+/// schedule floo can read; the server fails the deploy on either.
+fn validate_environment_cron_schedules(
+    app_cfg: &project_config::AppFileConfig,
+) -> Vec<PreflightFinding> {
+    let mut overrides: Vec<_> = app_cfg
+        .environments
+        .iter()
+        .flat_map(|(env, cfg)| cfg.cron.iter().map(move |(name, cron)| (env, name, cron)))
+        .collect();
+    overrides.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    let mut findings = Vec::new();
+    for (env, name, cron) in overrides {
+        if !app_cfg.cron.contains_key(name) {
+            findings.push(
+                PreflightFinding::error(
+                    "CRON_OVERRIDE_UNKNOWN_JOB",
+                    format!("[environments.{env}.cron.{name}] has no [cron.{name}] to override."),
+                )
+                .with_hint("Declare [cron.<name>] or rename the override to a declared job."),
+            );
+        }
+        if !is_valid_cron_schedule(&cron.schedule) {
+            findings.push(
+                PreflightFinding::error(
+                    "CRON_INVALID_SCHEDULE",
+                    format!(
+                        "Cron job '{name}' has an invalid {env} schedule '{}'. floo reads it as a standard cron expression and the job will never run in {env}.",
+                        cron.schedule
+                    ),
+                )
+                .with_hint("Use a 5-field cron expression like \"0 * * * *\" (hourly) or a macro like @hourly."),
+            );
+        }
+    }
+    findings
+}
+
 /// Validate `[cron.<name>]` entries against floo's deploy contract.
 ///
 /// Two failure modes the platform otherwise swallows silently:
@@ -1587,6 +1625,7 @@ fn validate_cron_jobs(
     let Some(app_cfg) = resolved.app_config.as_ref() else {
         return findings;
     };
+    findings.extend(validate_environment_cron_schedules(app_cfg));
     if app_cfg.cron.is_empty() {
         return findings;
     }
@@ -3127,6 +3166,29 @@ port = 8000
             // dow allows 0-7 (7 == Sunday); 8 is out of range.
             assert!(!is_valid_cron_schedule(expr), "should reject '{expr}'");
         }
+    }
+
+    #[test]
+    fn test_environment_cron_schedule_must_override_a_valid_declared_job() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK.lock().unwrap();
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
+        let config: project_config::AppFileConfig = toml::from_str(
+            "[app]\nname = 'my-app'\n[cron.sync]\nschedule = '*/5 * * * *'\ncommand = 'sync'\nservice = 'web'\n\
+             [environments.dev.cron.sync]\nschedule = '0 * * * *'\n\
+             [environments.prod.cron.sync]\nschedule = 'hourly'\n\
+             [environments.dev.cron.other]\nschedule = '0 * * * *'\n",
+        )
+        .unwrap();
+        let codes: Vec<_> = validate_environment_cron_schedules(&config)
+            .iter()
+            .map(|f| (f.code.clone(), f.message.clone()))
+            .collect();
+        assert_eq!(codes.len(), 2, "{codes:?}");
+        assert_eq!(codes[0].0, "CRON_OVERRIDE_UNKNOWN_JOB");
+        assert!(codes[0].1.contains("[environments.dev.cron.other]"));
+        assert_eq!(codes[1].0, "CRON_INVALID_SCHEDULE");
+        assert!(codes[1].1.contains("invalid prod schedule 'hourly'"));
     }
 
     #[test]
