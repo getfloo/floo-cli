@@ -95,8 +95,18 @@ pub fn exec(
     });
     let result = call(|client| client.exec_in_sandbox(sandbox_id, &body, timeout));
     let code = result.get("exit_code").and_then(Value::as_i64).unwrap_or(1);
+    let timed_out = result.get("timed_out").and_then(Value::as_bool) == Some(true);
+    let ended = format!("The command ran past its {timeout} s timeout and was ended.");
     if output::is_json_mode() && code == 0 {
         output::success("Ran the command.", Some(result));
+    } else if output::is_json_mode() && timed_out {
+        // Its exit code is -1, which reads as a crash: say it ran out of time.
+        output::error_with_data(
+            &ended,
+            &ErrorCode::Other("SANDBOX_COMMAND_TIMED_OUT".into()),
+            Some("Give it a longer --timeout, up to 1500. Read stdout and stderr in data for what it printed before it was ended."),
+            Some(result),
+        );
     } else if output::is_json_mode() {
         // An agent reads `success`: a command that failed is not a success, and any file
         // it was writing may be empty or missing.
@@ -115,10 +125,8 @@ pub fn exec(
             result.get("stderr").and_then(Value::as_str).unwrap_or(""),
             true,
         );
-        if result.get("timed_out").and_then(Value::as_bool) == Some(true) {
-            output::warn(&format!(
-                "The command ran past its {timeout} s timeout and was ended."
-            ));
+        if timed_out {
+            output::warn(&ended);
         }
         if result.get("truncated").and_then(Value::as_bool) == Some(true) {
             output::warn("It printed more than 1 MiB to a stream: only the last MiB is shown.");
