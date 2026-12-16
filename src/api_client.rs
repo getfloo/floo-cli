@@ -49,6 +49,9 @@ fn made_from(app: &App, source: &Value) -> bool {
 const SANDBOX_CREATE_WAIT: Duration = Duration::from_secs(26 * 60);
 /// An app create waits on GitHub making its repository, up to the API's 30 s for a template.
 const APP_CREATE_WAIT: Duration = Duration::from_secs(120);
+/// A managed service is made inside the request, within the API's 300 s provisioning deadline
+/// (a Postgres took 31-73 s in prod's load test, 2026-12-16, past the client's default 30 s).
+const MANAGED_SERVICE_CREATE_WAIT: Duration = Duration::from_secs(330);
 /// A copy restores within 15 minutes on the API, after its database's log is carried.
 const POSTGRES_COPY_WAIT: Duration = Duration::from_secs(30 * 60);
 
@@ -1042,7 +1045,9 @@ impl FlooClient {
                 format!("Failed to serialize managed service request: {e}"),
             )
         })?;
-        let resp = self.post_json(&format!("/v1/apps/{app_id}/managed-services"), &value)?;
+        let path = format!("/v1/apps/{app_id}/managed-services");
+        let req = self.client.post(self.url(&path)).json(&value);
+        let resp = self.send_waiting(req, MANAGED_SERVICE_CREATE_WAIT)?;
         self.handle_response(resp)
     }
 
