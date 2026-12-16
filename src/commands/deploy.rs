@@ -3170,6 +3170,9 @@ port = 8000
 
     #[test]
     fn test_environment_cron_schedule_must_override_a_valid_declared_job() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK.lock().unwrap();
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let config: project_config::AppFileConfig = toml::from_str(
             "[app]\nname = 'my-app'\n[cron.sync]\nschedule = '*/5 * * * *'\ncommand = 'sync'\nservice = 'web'\n\
              [environments.dev.cron.sync]\nschedule = '0 * * * *'\n\
