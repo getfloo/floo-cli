@@ -312,6 +312,18 @@ pub struct AppEnvironmentOverrides {
     /// service's own sizing in that environment; the server validates values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<EnvironmentResources>,
+    /// Per-env cron schedules: `[environments.<env>.cron.<name>]`, keyed by job name.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub cron: HashMap<String, EnvironmentCronSchedule>,
+}
+
+/// `[environments.<env>.cron.<name>]`: the job's schedule in that environment.
+/// Only the schedule differs per environment; the server rejects any other key too.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct EnvironmentCronSchedule {
+    /// Replaces `[cron.<name>] schedule` in this environment.
+    pub schedule: String,
 }
 
 /// The keys `[environments.<env>.resources]` accepts.

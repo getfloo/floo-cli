@@ -109,6 +109,8 @@ cpu = "1"
 memory = "512Mi"
 max_instances = 2
 min_instances = 0
+[environments.preview.cron.cleanup]
+schedule = "0 * * * *"
 [cron.cleanup]
 schedule = "0 9 * * *"
 command = "./cleanup.sh"

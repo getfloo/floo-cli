@@ -233,6 +233,28 @@ fn accepts_supported_cron_fields() {
 }
 
 #[test]
+fn environment_cron_override_accepts_only_a_schedule() {
+    let _guard = crate::output::GLOBAL_MODE_LOCK.lock().unwrap();
+    crate::output::set_json_mode(false);
+    crate::output::set_dry_run_mode(false);
+    let base = "[app]\nname = 'my-app'\n[cron.sync]\nschedule = '*/5 * * * *'\ncommand = 'sync'\nservice = 'web'\n[environments.dev.cron.sync]\nschedule = '0 * * * *'\n";
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(dir.path().join(APP_CONFIG_FILE), base).unwrap();
+    let config = load_app_config(dir.path()).unwrap().unwrap();
+    assert_eq!(
+        config.environments["dev"].cron["sync"].schedule,
+        "0 * * * *"
+    );
+
+    std::fs::write(
+        dir.path().join(APP_CONFIG_FILE),
+        format!("{base}command = 'other'\n"),
+    )
+    .unwrap();
+    assert!(load_app_config(dir.path()).is_err());
+}
+
+#[test]
 fn server_supported_app_keys_survive_roundtrip() {
     let _guard = crate::output::GLOBAL_MODE_LOCK.lock().unwrap();
     crate::output::set_json_mode(false);
