@@ -2379,6 +2379,51 @@ fn test_env_set_stdin() {
 }
 
 #[test]
+fn test_env_set_hint_names_how_each_environment_applies_values() {
+    // `floo deploy --restart` only restarts dev; prod takes values on release.
+    for (env, expected, absent) in [
+        (
+            "dev",
+            "`floo deploy --restart` applies them",
+            "floo promote",
+        ),
+        (
+            "prod",
+            "next prod release: run `floo promote`",
+            "deploy --restart",
+        ),
+    ] {
+        for stdin in [false, true] {
+            let mut server = Server::new();
+            let home = setup_config(&server);
+            let _resolve = mock_resolve_app(&mut server);
+            let _services = mock_list_services_one(&mut server);
+            let _m_set = server
+                .mock("POST", format!("/v1/apps/{TEST_APP_ID}/env").as_str())
+                .match_query(Matcher::UrlEncoded("env".into(), env.into()))
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(set_env_response_body())
+                .create();
+
+            let key = if stdin { "API_KEY" } else { "API_KEY=v" };
+            let mut args = vec!["env", "set", key, "--app", TEST_APP_NAME, "--env", env];
+            if stdin {
+                args.push("--stdin");
+            }
+            floo()
+                .args(&args)
+                .env("HOME", home.path())
+                .write_stdin("v\n")
+                .assert()
+                .success()
+                .stderr(predicate::str::contains(expected))
+                .stderr(predicate::str::contains(absent).not());
+        }
+    }
+}
+
+#[test]
 fn test_env_set_sends_requested_is_secret() {
     // No flag leaves is_secret out, so the API decides: a new key becomes a
     // secret unless it has a build-time prefix, and an existing key keeps its
@@ -6713,25 +6758,13 @@ fn test_deploy_json_mode_uses_polling() {
 #[cfg(unix)]
 #[allow(deprecated)]
 fn test_version_human_reports_up_to_date_after_successful_check() {
-    let Some(asset_name) = update_asset_name() else {
+    if update_asset_name().is_none() {
         return;
-    };
+    }
 
     let mut server = Server::new();
-    let release = serde_json::json!({
-        "tag_name": "v0.0.0-dev",
-        "assets": [
-            {"name": asset_name, "browser_download_url": "https://example.com/binary"},
-            {"name": format!("{asset_name}.sha256"), "browser_download_url": "https://example.com/checksum"},
-            {"name": format!("{asset_name}.sig"), "browser_download_url": "https://example.com/signature"}
-        ],
-    });
-    let release_mock = server
-        .mock("GET", "/releases/latest")
-        .with_status(200)
-        .with_header("content-type", "application/json")
-        .with_body(release.to_string())
-        .create();
+    let [release_mock, _tag_page] =
+        support::mock_latest_release(&mut server, "/releases", "v0.0.0-dev", 1);
 
     let home = TempDir::new().unwrap();
     let install_dir = TempDir::new().unwrap();
@@ -6755,7 +6788,10 @@ fn test_version_human_reports_up_to_date_after_successful_check() {
         .env("HOME", home.path())
         .env_remove("FLOO_CONFIG_DIR")
         .env_remove("FLOO_NO_UPDATE_CHECK")
-        .env("FLOO_UPDATE_API_BASE", format!("{}/releases", server.url()))
+        .env(
+            "FLOO_UPDATE_RELEASES_BASE",
+            format!("{}/releases", server.url()),
+        )
         .env("FLOO_UPDATE_TARGET_PATH", install_path.as_os_str())
         .stdout(std::process::Stdio::from(slave));
     let result = command.output().unwrap();
@@ -6773,9 +6809,8 @@ fn test_version_human_reports_up_to_date_after_successful_check() {
 fn test_update_json_release_lookup_failure() {
     let mut server = Server::new();
     let _m_release = server
-        .mock("GET", "/releases/latest")
+        .mock("HEAD", "/releases/latest")
         .with_status(404)
-        .with_body("not found")
         .create();
 
     let install_dir = TempDir::new().unwrap();
@@ -6783,7 +6818,10 @@ fn test_update_json_release_lookup_failure() {
 
     floo()
         .args(["--json", "update"])
-        .env("FLOO_UPDATE_API_BASE", format!("{}/releases", server.url()))
+        .env(
+            "FLOO_UPDATE_RELEASES_BASE",
+            format!("{}/releases", server.url()),
+        )
         .env("FLOO_UPDATE_TARGET_PATH", install_path.as_os_str())
         .assert()
         .failure()
@@ -6802,47 +6840,32 @@ fn test_update_human_and_json_success() {
     let checksum = sha256_hex(binary_bytes);
 
     let mut server = Server::new();
-    let _m_release = server
-        .mock("GET", "/releases/latest")
-        .with_status(200)
-        .with_header("content-type", "application/json")
-        .with_body(
-            serde_json::json!({
-                "tag_name": "v0.2.0",
-                "assets": [
-                    {
-                        "name": asset_name,
-                        "browser_download_url": format!("{}/downloads/{}", server.url(), asset_name),
-                    },
-                    {
-                        "name": format!("{asset_name}.sha256"),
-                        "browser_download_url": format!("{}/downloads/{}.sha256", server.url(), asset_name),
-                    },
-                    {
-                        "name": format!("{asset_name}.sig"),
-                        "browser_download_url": format!("{}/downloads/{}.sig", server.url(), asset_name),
-                    }
-                ],
-            })
-            .to_string(),
-        )
-        .create();
+    let _m_release = support::mock_latest_release(&mut server, "/releases", "v0.2.0", 2);
 
     let _m_binary = server
-        .mock("GET", format!("/downloads/{asset_name}").as_str())
+        .mock(
+            "GET",
+            format!("/releases/download/v0.2.0/{asset_name}").as_str(),
+        )
         .with_status(200)
         .with_body(binary_bytes.as_slice())
         .create();
 
     let _m_checksum = server
-        .mock("GET", format!("/downloads/{asset_name}.sha256").as_str())
+        .mock(
+            "GET",
+            format!("/releases/download/v0.2.0/{asset_name}.sha256").as_str(),
+        )
         .with_status(200)
         .with_body(format!("{checksum}  {asset_name}"))
         .create();
 
     let signature = update_success_signature();
     let _m_signature = server
-        .mock("GET", format!("/downloads/{asset_name}.sig").as_str())
+        .mock(
+            "GET",
+            format!("/releases/download/v0.2.0/{asset_name}.sig").as_str(),
+        )
         .with_status(200)
         .with_body(signature.as_slice())
         .create();
@@ -6852,7 +6875,10 @@ fn test_update_human_and_json_success() {
 
     floo()
         .args(["--json", "update"])
-        .env("FLOO_UPDATE_API_BASE", format!("{}/releases", server.url()))
+        .env(
+            "FLOO_UPDATE_RELEASES_BASE",
+            format!("{}/releases", server.url()),
+        )
         .env("FLOO_UPDATE_TARGET_PATH", install_path.as_os_str())
         .assert()
         .success()
@@ -6861,7 +6887,10 @@ fn test_update_human_and_json_success() {
 
     floo()
         .args(["update"])
-        .env("FLOO_UPDATE_API_BASE", format!("{}/releases", server.url()))
+        .env(
+            "FLOO_UPDATE_RELEASES_BASE",
+            format!("{}/releases", server.url()),
+        )
         .env("FLOO_UPDATE_TARGET_PATH", install_path.as_os_str())
         .assert()
         .success()

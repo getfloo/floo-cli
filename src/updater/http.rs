@@ -95,7 +95,10 @@ pub(crate) mod tests {
                 "FLOO_UPDATE_TARGET_PATH",
                 directory.path().join("installed-floo"),
             )
-            .env("FLOO_UPDATE_API_BASE", "https://releases.test/releases")
+            .env(
+                "FLOO_UPDATE_RELEASES_BASE",
+                "https://releases.test/releases",
+            )
             .env("SSL_CERT_FILE", directory.path().join("ca.pem"))
             .env_remove("SSL_CERT_DIR")
             .env(
@@ -168,7 +171,10 @@ pub(crate) mod tests {
         through_proxy(
             "updater::http::tests::configured_ca_does_not_disable_hostname_verification",
             || {
-                env::set_var("FLOO_UPDATE_API_BASE", "https://wrong-host.test/releases");
+                env::set_var(
+                    "FLOO_UPDATE_RELEASES_BASE",
+                    "https://wrong-host.test/releases",
+                );
                 let error = crate::updater::check_update(None).err().unwrap();
                 assert!(
                     error.message.contains("not valid for name"),

@@ -4,16 +4,19 @@ use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use reqwest::blocking::Client;
-use reqwest::header::{ACCEPT, USER_AGENT};
+use reqwest::header::USER_AGENT;
+use reqwest::StatusCode;
 use ring::signature;
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::errors::{ErrorCode, FlooError};
 
 pub(crate) mod http;
 
-const DEFAULT_RELEASES_API_BASE: &str = "https://api.github.com/repos/getfloo/floo-cli/releases";
+// Release pages on github.com, not api.github.com: the API allows 60 anonymous
+// requests an hour per IP, and a shared network exhausts that (Dec 17, 2026).
+const DEFAULT_RELEASES_BASE: &str = "https://github.com/getfloo/floo-cli/releases";
+const RELEASES_PAGE: &str = "https://github.com/getfloo/floo-cli/releases";
 // ring verifies RSA signatures against PKCS#1 DER, so keep this as
 // "RSA PUBLIC KEY" rather than SubjectPublicKeyInfo "PUBLIC KEY" PEM.
 const DEFAULT_RELEASE_PUBLIC_KEY_PEM: &str = r#"-----BEGIN RSA PUBLIC KEY-----
@@ -28,13 +31,12 @@ Z4rrRM3hE+rKyk5WHrPZcR77YiqZ6cwXVl7g8gJ0JIQi2a8oHzmjQc7n+j1Nmglh
 Wk6BmNyJThezAgMBAAE=
 -----END RSA PUBLIC KEY-----"#;
 
+/// One platform's binary in one tagged release; its `.sha256` and `.sig` sit beside it.
 #[derive(Debug, Clone)]
 pub(crate) struct ReleaseAsset {
     pub(crate) version: String,
     pub(crate) asset_name: String,
-    pub(crate) binary_url: String,
-    pub(crate) checksum_url: String,
-    pub(crate) signature_url: String,
+    releases_base: String,
 }
 
 #[derive(Debug, Clone)]
@@ -43,8 +45,8 @@ pub struct UpdateResult {
     pub install_path: PathBuf,
 }
 
-pub(crate) fn releases_api_base() -> String {
-    env::var("FLOO_UPDATE_API_BASE").unwrap_or_else(|_| DEFAULT_RELEASES_API_BASE.to_string())
+pub(crate) fn releases_base() -> String {
+    env::var("FLOO_UPDATE_RELEASES_BASE").unwrap_or_else(|_| DEFAULT_RELEASES_BASE.to_string())
 }
 
 pub(crate) fn target_asset_name() -> Result<String, FlooError> {
@@ -69,126 +71,100 @@ pub(crate) fn target_asset_name() -> Result<String, FlooError> {
     Ok(format!("floo-{target}"))
 }
 
-fn build_release_url(api_base: &str, version: Option<&str>) -> String {
-    match version {
-        Some(v) if !v.trim().is_empty() => format!("{api_base}/tags/{v}"),
-        _ => format!("{api_base}/latest"),
+/// GitHub answers 403 or 429 when it rate-limits a network, so say that rather
+/// than suggest the tag is wrong.
+fn github_status_error(code: ErrorCode, what: &str, status: StatusCode) -> FlooError {
+    if status == StatusCode::FORBIDDEN || status == StatusCode::TOO_MANY_REQUESTS {
+        return FlooError::with_suggestion(
+            code,
+            format!("GitHub refused the {what} with status {status}, which it returns while it rate-limits your network."),
+            "Wait a few minutes, then try again.",
+        );
     }
+    FlooError::with_suggestion(
+        code,
+        format!("The {what} failed with status {status}."),
+        format!("Check {RELEASES_PAGE}, then try again."),
+    )
 }
 
-pub(crate) fn fetch_release_json(
+/// The release to install: `version` as given, or the tag GitHub's
+/// `/releases/latest` page redirects to.
+pub(crate) fn resolve_release(
     client: &Client,
-    api_base: &str,
+    releases_base: &str,
     version: Option<&str>,
-) -> Result<Value, FlooError> {
-    let url = build_release_url(api_base, version);
+) -> Result<ReleaseAsset, FlooError> {
+    let asset_name = target_asset_name()?;
+    let releases_base = releases_base.trim_end_matches('/').to_string();
+    let version = match version.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(tag) => tag.to_string(),
+        None => latest_tag(client, &releases_base)?,
+    };
+    Ok(ReleaseAsset {
+        version,
+        asset_name,
+        releases_base,
+    })
+}
+
+fn latest_tag(client: &Client, releases_base: &str) -> Result<String, FlooError> {
     let response = client
-        .get(url)
+        .head(format!("{releases_base}/latest"))
         .header(USER_AGENT, "floo-cli-updater")
-        .header(ACCEPT, "application/vnd.github+json")
         .send()
         .map_err(|e| {
             FlooError::with_suggestion(
                 ErrorCode::ReleaseLookupFailed,
-                format!("Failed to fetch release metadata: {}", http::error_chain(e)),
+                format!(
+                    "Failed to look up the latest release: {}",
+                    http::error_chain(e)
+                ),
                 http::CONNECTION_HINT,
             )
         })?;
-
     if !response.status().is_success() {
-        return Err(FlooError::with_suggestion(
+        return Err(github_status_error(
             ErrorCode::ReleaseLookupFailed,
-            format!("Release lookup failed with status {}.", response.status()),
-            "Verify the version tag exists, or run 'floo update' without --version.",
+            "latest release lookup",
+            response.status(),
         ));
     }
-
-    response.json::<Value>().map_err(|e| {
-        FlooError::with_suggestion(
-            ErrorCode::ReleaseParseError,
-            format!("Failed to parse release metadata: {e}"),
-            "Try again. If it persists, reinstall via curl -fsSL https://getfloo.com/install.sh | bash",
-        )
-    })
+    // Redirects were followed: the final page is `<releases>/tag/<tag>`.
+    response
+        .url()
+        .path()
+        .rsplit_once("/tag/")
+        .map(|(_, tag)| tag)
+        .filter(|tag| !tag.is_empty() && !tag.contains('/'))
+        .map(ToString::to_string)
+        .ok_or_else(|| {
+            FlooError::with_suggestion(
+                ErrorCode::ReleaseParseError,
+                "GitHub did not redirect the latest release to a version tag.".to_string(),
+                format!("Check {RELEASES_PAGE} for a published release."),
+            )
+        })
 }
 
-pub(crate) fn release_asset_from_json(
-    release: &Value,
-    asset_name: &str,
-) -> Result<ReleaseAsset, FlooError> {
-    let version = release
-        .get("tag_name")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown")
-        .to_string();
-
-    let assets = release
-        .get("assets")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            FlooError::with_suggestion(
-                ErrorCode::ReleaseAssetMissing,
-                "Release metadata did not include assets.".to_string(),
-                "Try again shortly after the release publishes.",
-            )
-        })?;
-
-    let binary_url = assets
-        .iter()
-        .find(|asset| asset.get("name").and_then(Value::as_str) == Some(asset_name))
-        .and_then(|asset| asset.get("browser_download_url"))
-        .and_then(Value::as_str)
-        .map(ToString::to_string)
-        .ok_or_else(|| {
-            FlooError::with_suggestion(
-                ErrorCode::ReleaseAssetMissing,
-                format!("No binary asset found for '{asset_name}'."),
-                "Check https://github.com/getfloo/floo-cli/releases for available artifacts.",
-            )
-        })?;
-
-    let checksum_name = format!("{asset_name}.sha256");
-    let checksum_url = assets
-        .iter()
-        .find(|asset| asset.get("name").and_then(Value::as_str) == Some(checksum_name.as_str()))
-        .and_then(|asset| asset.get("browser_download_url"))
-        .and_then(Value::as_str)
-        .map(ToString::to_string)
-        .ok_or_else(|| {
-            FlooError::with_suggestion(
-                ErrorCode::ChecksumMissing,
-                format!("No checksum asset found for '{asset_name}'."),
-                "Try again once release artifacts are fully published.",
-            )
-        })?;
-
-    let signature_name = format!("{asset_name}.sig");
-    let signature_url = assets
-        .iter()
-        .find(|asset| asset.get("name").and_then(Value::as_str) == Some(signature_name.as_str()))
-        .and_then(|asset| asset.get("browser_download_url"))
-        .and_then(Value::as_str)
-        .map(ToString::to_string)
-        .ok_or_else(|| {
-            FlooError::with_suggestion(
-                ErrorCode::ReleaseSignatureMissing,
-                format!("No signature asset found for '{asset_name}'."),
-                "Try again once release artifacts are fully published.",
-            )
-        })?;
-
-    Ok(ReleaseAsset {
+/// Download one file of `release`. A 404 means the release has no such file:
+/// a wrong tag, or a release still uploading its artifacts.
+fn download_release_file(
+    client: &Client,
+    release: &ReleaseAsset,
+    suffix: &str,
+    missing: ErrorCode,
+    kind: &str,
+) -> Result<Vec<u8>, FlooError> {
+    let ReleaseAsset {
         version,
-        asset_name: asset_name.to_string(),
-        binary_url,
-        checksum_url,
-        signature_url,
-    })
-}
-
-pub(crate) fn download_bytes(client: &Client, url: &str) -> Result<Vec<u8>, FlooError> {
+        asset_name,
+        releases_base,
+    } = release;
     let response = client
-        .get(url)
+        .get(format!(
+            "{releases_base}/download/{version}/{asset_name}{suffix}"
+        ))
         .header(USER_AGENT, "floo-cli-updater")
         .send()
         .map_err(|e| {
@@ -199,11 +175,19 @@ pub(crate) fn download_bytes(client: &Client, url: &str) -> Result<Vec<u8>, Floo
             )
         })?;
 
-    if !response.status().is_success() {
+    let status = response.status();
+    if status == StatusCode::NOT_FOUND {
         return Err(FlooError::with_suggestion(
+            missing,
+            format!("No {kind} asset found for '{asset_name}' in release {version}."),
+            format!("Check that {version} exists at {RELEASES_PAGE}. A release that just published may still be uploading; try again in a few minutes."),
+        ));
+    }
+    if !status.is_success() {
+        return Err(github_status_error(
             ErrorCode::DownloadFailed,
-            format!("Asset download failed with status {}.", response.status()),
-            "Check the release artifacts and try again.",
+            "asset download",
+            status,
         ));
     }
 
@@ -214,6 +198,50 @@ pub(crate) fn download_bytes(client: &Client, url: &str) -> Result<Vec<u8>, Floo
             "Try again.",
         )
     })
+}
+
+/// The release binary, only once its SHA256 and RSA signature both check out.
+pub(crate) fn download_verified(
+    client: &Client,
+    release: &ReleaseAsset,
+) -> Result<Vec<u8>, FlooError> {
+    let binary_bytes = download_release_file(
+        client,
+        release,
+        "",
+        ErrorCode::ReleaseAssetMissing,
+        "binary",
+    )?;
+    let checksum_bytes = download_release_file(
+        client,
+        release,
+        ".sha256",
+        ErrorCode::ChecksumMissing,
+        "checksum",
+    )?;
+    let expected_checksum = parse_checksum(&String::from_utf8_lossy(&checksum_bytes))?;
+    let actual_checksum = sha256_hex(&binary_bytes);
+
+    if actual_checksum != expected_checksum {
+        return Err(FlooError::with_suggestion(
+            ErrorCode::ChecksumMismatch,
+            format!(
+                "Checksum mismatch for '{}': expected {}, got {}.",
+                release.asset_name, expected_checksum, actual_checksum
+            ),
+            "Do not run this binary. Retry update later or reinstall via curl -fsSL https://getfloo.com/install.sh | bash",
+        ));
+    }
+
+    let signature_bytes = download_release_file(
+        client,
+        release,
+        ".sig",
+        ErrorCode::ReleaseSignatureMissing,
+        "signature",
+    )?;
+    verify_release_signature(&release.asset_name, &binary_bytes, &signature_bytes)?;
+    Ok(binary_bytes)
 }
 
 pub(crate) fn parse_checksum(checksum_contents: &str) -> Result<String, FlooError> {
@@ -375,19 +403,17 @@ pub(crate) fn install_binary(binary_bytes: &[u8], destination: &Path) -> Result<
 fn run_update_with(
     client: &Client,
     version: Option<&str>,
-    api_base: &str,
+    releases_base: &str,
     install_path: &Path,
 ) -> Result<UpdateResult, FlooError> {
-    let asset_name = target_asset_name()?;
-    let release_json = fetch_release_json(client, api_base, version)?;
-    let release_asset = release_asset_from_json(&release_json, &asset_name)?;
+    let release = resolve_release(client, releases_base, version)?;
 
     // Skip download if already on this version (unless a specific version was requested)
     let current = crate::constants::VERSION;
-    let remote = release_asset
+    let remote = release
         .version
         .strip_prefix('v')
-        .unwrap_or(&release_asset.version);
+        .unwrap_or(&release.version);
     if version.is_none() && remote == current {
         return Err(FlooError::new(
             ErrorCode::AlreadyUpToDate,
@@ -395,39 +421,20 @@ fn run_update_with(
         ));
     }
 
-    let binary_bytes = download_bytes(client, &release_asset.binary_url)?;
-    let checksum_bytes = download_bytes(client, &release_asset.checksum_url)?;
-    let expected_checksum = parse_checksum(&String::from_utf8_lossy(&checksum_bytes))?;
-    let actual_checksum = sha256_hex(&binary_bytes);
-
-    if actual_checksum != expected_checksum {
-        return Err(FlooError::with_suggestion(
-            ErrorCode::ChecksumMismatch,
-            format!(
-                "Checksum mismatch for '{}': expected {}, got {}.",
-                release_asset.asset_name, expected_checksum, actual_checksum
-            ),
-            "Do not run this binary. Retry update later or reinstall via curl -fsSL https://getfloo.com/install.sh | bash",
-        ));
-    }
-
-    let signature_bytes = download_bytes(client, &release_asset.signature_url)?;
-    verify_release_signature(&release_asset.asset_name, &binary_bytes, &signature_bytes)?;
-
+    let binary_bytes = download_verified(client, &release)?;
     install_binary(&binary_bytes, install_path)?;
 
     Ok(UpdateResult {
-        version: release_asset.version,
+        version: release.version,
         install_path: install_path.to_path_buf(),
     })
 }
 
 pub fn run_update(version: Option<&str>) -> Result<UpdateResult, FlooError> {
     let client = http::build_client(10, 30)?;
-    let api_base = releases_api_base();
     let install_path = resolve_install_path()?;
 
-    run_update_with(&client, version, &api_base, &install_path)
+    run_update_with(&client, version, &releases_base(), &install_path)
 }
 
 pub struct UpdatePlan {
@@ -443,23 +450,20 @@ pub struct UpdatePlan {
 /// can see the plan without mutating the binary. See feedback 7b98b798.
 pub fn check_update(version: Option<&str>) -> Result<UpdatePlan, FlooError> {
     let client = http::build_client(10, 30)?;
-    let api_base = releases_api_base();
     let install_path = resolve_install_path()?;
-    let asset_name = target_asset_name()?;
-    let release_json = fetch_release_json(&client, &api_base, version)?;
-    let release_asset = release_asset_from_json(&release_json, &asset_name)?;
+    let release = resolve_release(&client, &releases_base(), version)?;
 
     let current = crate::constants::VERSION.to_string();
-    let remote = release_asset
+    let remote = release
         .version
         .strip_prefix('v')
-        .unwrap_or(&release_asset.version)
+        .unwrap_or(&release.version)
         .to_string();
     let already_up_to_date = version.is_none() && remote == current;
 
     Ok(UpdatePlan {
         current_version: current,
-        target_version: release_asset.version,
+        target_version: release.version,
         install_path,
         already_up_to_date,
     })
@@ -513,24 +517,45 @@ mod tests {
             .expect("test signature decodes")
     }
 
-    fn sample_release_json(asset_name: &str, base_url: &str) -> Value {
-        serde_json::json!({
-            "tag_name": "v0.2.0",
-            "assets": [
-                {
-                    "name": asset_name,
-                    "browser_download_url": format!("{base_url}/download/{asset_name}"),
-                },
-                {
-                    "name": format!("{asset_name}.sha256"),
-                    "browser_download_url": format!("{base_url}/download/{asset_name}.sha256"),
-                },
-                {
-                    "name": format!("{asset_name}.sig"),
-                    "browser_download_url": format!("{base_url}/download/{asset_name}.sig"),
-                }
-            ]
-        })
+    /// GitHub's `/releases/latest` redirect to the tag page, as HEAD requests.
+    fn mock_latest(server: &mut Server, tag: &str) -> [mockito::Mock; 2] {
+        [
+            server
+                .mock("HEAD", "/releases/latest")
+                .match_header("user-agent", "floo-cli-updater")
+                .with_status(302)
+                .with_header("location", &format!("/releases/tag/{tag}"))
+                .create(),
+            server
+                .mock("HEAD", format!("/releases/tag/{tag}").as_str())
+                .with_status(200)
+                .create(),
+        ]
+    }
+
+    fn mock_file(server: &mut Server, tag: &str, file: &str, body: &[u8]) -> mockito::Mock {
+        server
+            .mock("GET", format!("/releases/download/{tag}/{file}").as_str())
+            .match_header("user-agent", "floo-cli-updater")
+            .with_status(200)
+            .with_body(body)
+            .create()
+    }
+
+    fn update_against(
+        server: &Server,
+        version: Option<&str>,
+    ) -> (Result<UpdateResult, FlooError>, PathBuf, tempfile::TempDir) {
+        let client = http::build_client(10, 30).unwrap();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let install_path = temp_dir.path().join("floo");
+        let result = run_update_with(
+            &client,
+            version,
+            &format!("{}/releases", server.url()),
+            &install_path,
+        );
+        (result, install_path, temp_dir)
     }
 
     #[test]
@@ -551,232 +576,219 @@ mod tests {
 
     #[test]
     fn test_run_update_with_mock_server_success() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
         let binary_bytes = b"fake-binary-content";
         let checksum = sha256_hex(binary_bytes);
-        let signature = fake_binary_signature();
 
         let mut server = Server::new();
-        let release = sample_release_json(&asset_name, &server.url());
+        let _latest = mock_latest(&mut server, "v0.2.0");
+        let _files = [
+            mock_file(&mut server, "v0.2.0", &asset_name, binary_bytes),
+            mock_file(
+                &mut server,
+                "v0.2.0",
+                &format!("{asset_name}.sha256"),
+                format!("{checksum}  {asset_name}").as_bytes(),
+            ),
+            mock_file(
+                &mut server,
+                "v0.2.0",
+                &format!("{asset_name}.sig"),
+                &fake_binary_signature(),
+            ),
+        ];
 
-        let _release_mock = server
-            .mock("GET", "/releases/latest")
-            .match_header("user-agent", "floo-cli-updater")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(release.to_string())
-            .create();
-
-        let _binary_mock = server
-            .mock("GET", format!("/download/{asset_name}").as_str())
-            .match_header("user-agent", "floo-cli-updater")
-            .with_status(200)
-            .with_body(binary_bytes.as_slice())
-            .create();
-
-        let _checksum_mock = server
-            .mock("GET", format!("/download/{asset_name}.sha256").as_str())
-            .match_header("user-agent", "floo-cli-updater")
-            .with_status(200)
-            .with_body(format!("{checksum}  {asset_name}"))
-            .create();
-
-        let _signature_mock = server
-            .mock("GET", format!("/download/{asset_name}.sig").as_str())
-            .match_header("user-agent", "floo-cli-updater")
-            .with_status(200)
-            .with_body(signature.as_slice())
-            .create();
-
-        let client = http::build_client(10, 30).unwrap();
-        let temp_dir = tempfile::tempdir().unwrap();
-        let install_path = temp_dir.path().join("floo");
-
-        let result = run_update_with(
-            &client,
-            None,
-            &format!("{}/releases", server.url()),
-            &install_path,
-        )
-        .unwrap();
+        let (result, install_path, _dir) = update_against(&server, None);
+        let result = result.unwrap();
 
         assert_eq!(result.version, "v0.2.0");
         assert_eq!(result.install_path, install_path);
-        assert!(install_path.exists());
         assert_eq!(fs::read(install_path).unwrap(), binary_bytes.as_slice());
     }
 
     #[test]
+    fn test_explicit_version_downloads_its_tag_without_a_lookup() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
+        let asset_name = target_asset_name().unwrap();
+        let mut server = Server::new();
+        let latest = server.mock("HEAD", Matcher::Any).expect(0).create();
+        let binary = server
+            .mock(
+                "GET",
+                format!("/releases/download/v9.9.9/{asset_name}").as_str(),
+            )
+            .with_status(404)
+            .create();
+
+        let (result, install_path, _dir) = update_against(&server, Some("v9.9.9"));
+
+        let error = result.err().unwrap();
+        assert_eq!(error.code, ErrorCode::ReleaseAssetMissing);
+        assert!(error.message.contains("v9.9.9"), "{}", error.message);
+        assert!(!install_path.exists());
+        latest.assert();
+        binary.assert();
+    }
+
+    #[test]
     fn test_run_update_with_signature_mismatch() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
         let binary_bytes = b"fake-binary-content";
         let checksum = sha256_hex(binary_bytes);
 
         let mut server = Server::new();
-        let release = sample_release_json(&asset_name, &server.url());
+        let _latest = mock_latest(&mut server, "v0.2.0");
+        let _files = [
+            mock_file(&mut server, "v0.2.0", &asset_name, binary_bytes),
+            mock_file(
+                &mut server,
+                "v0.2.0",
+                &format!("{asset_name}.sha256"),
+                format!("{checksum}  {asset_name}").as_bytes(),
+            ),
+            mock_file(
+                &mut server,
+                "v0.2.0",
+                &format!("{asset_name}.sig"),
+                b"not-a-valid-signature",
+            ),
+        ];
 
-        let _release_mock = server
-            .mock("GET", "/releases/latest")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(release.to_string())
-            .create();
+        let (result, install_path, _dir) = update_against(&server, None);
 
-        let _binary_mock = server
-            .mock("GET", format!("/download/{asset_name}").as_str())
-            .with_status(200)
-            .with_body(binary_bytes.as_slice())
-            .create();
-
-        let _checksum_mock = server
-            .mock("GET", format!("/download/{asset_name}.sha256").as_str())
-            .with_status(200)
-            .with_body(format!("{checksum}  {asset_name}"))
-            .create();
-
-        let _signature_mock = server
-            .mock("GET", format!("/download/{asset_name}.sig").as_str())
-            .with_status(200)
-            .with_body(b"not-a-valid-signature".as_slice())
-            .create();
-
-        let client = http::build_client(10, 30).unwrap();
-        let temp_dir = tempfile::tempdir().unwrap();
-        let install_path = temp_dir.path().join("floo");
-
-        let result = run_update_with(
-            &client,
-            None,
-            &format!("{}/releases", server.url()),
-            &install_path,
-        );
-
-        assert!(result.is_err());
         assert_eq!(
-            result.unwrap_err().code,
-            crate::errors::ErrorCode::ReleaseSignatureInvalid
+            result.err().unwrap().code,
+            ErrorCode::ReleaseSignatureInvalid
         );
         assert!(!install_path.exists());
     }
 
     #[test]
-    fn test_release_asset_requires_signature() {
+    fn test_release_requires_signature() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
-        let release = serde_json::json!({
-            "tag_name": "v0.2.0",
-            "assets": [
-                {
-                    "name": asset_name,
-                    "browser_download_url": "https://example.test/floo",
-                },
-                {
-                    "name": format!("{asset_name}.sha256"),
-                    "browser_download_url": "https://example.test/floo.sha256",
-                }
-            ]
-        });
+        let binary_bytes = b"fake-binary-content";
+        let checksum = sha256_hex(binary_bytes);
 
-        let result = release_asset_from_json(&release, &asset_name);
+        let mut server = Server::new();
+        let _latest = mock_latest(&mut server, "v0.2.0");
+        let _files = [
+            mock_file(&mut server, "v0.2.0", &asset_name, binary_bytes),
+            mock_file(
+                &mut server,
+                "v0.2.0",
+                &format!("{asset_name}.sha256"),
+                format!("{checksum}  {asset_name}").as_bytes(),
+            ),
+        ];
+        let _no_signature = server
+            .mock(
+                "GET",
+                format!("/releases/download/v0.2.0/{asset_name}.sig").as_str(),
+            )
+            .with_status(404)
+            .create();
 
-        assert!(result.is_err());
+        let (result, install_path, _dir) = update_against(&server, None);
+
         assert_eq!(
-            result.unwrap_err().code,
-            crate::errors::ErrorCode::ReleaseSignatureMissing
+            result.err().unwrap().code,
+            ErrorCode::ReleaseSignatureMissing
         );
-    }
-
-    #[test]
-    fn test_release_asset_missing_when_no_assets_uploaded() {
-        // Simulates a race: GitHub release object exists but the CI workflow
-        // hasn't finished uploading binaries yet (~3-minute window).
-        let asset_name = target_asset_name().unwrap();
-        let release = serde_json::json!({
-            "tag_name": "v0.2.0",
-            "assets": []
-        });
-
-        let result = release_asset_from_json(&release, &asset_name);
-
-        assert!(result.is_err());
-        assert_eq!(
-            result.unwrap_err().code,
-            crate::errors::ErrorCode::ReleaseAssetMissing
-        );
+        assert!(!install_path.exists());
     }
 
     #[test]
     fn test_run_update_with_checksum_mismatch() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
-        let binary_bytes = b"fake-binary-content";
         let wrong_checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
         let mut server = Server::new();
-        let release = sample_release_json(&asset_name, &server.url());
+        let _latest = mock_latest(&mut server, "v0.2.0");
+        let _files = [
+            mock_file(&mut server, "v0.2.0", &asset_name, b"fake-binary-content"),
+            mock_file(
+                &mut server,
+                "v0.2.0",
+                &format!("{asset_name}.sha256"),
+                format!("{wrong_checksum}  {asset_name}").as_bytes(),
+            ),
+        ];
 
-        let _release_mock = server
-            .mock("GET", "/releases/latest")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(release.to_string())
-            .create();
+        let (result, install_path, _dir) = update_against(&server, None);
 
-        let _binary_mock = server
-            .mock("GET", format!("/download/{asset_name}").as_str())
-            .with_status(200)
-            .with_body(binary_bytes.as_slice())
-            .create();
-
-        let _checksum_mock = server
-            .mock("GET", format!("/download/{asset_name}.sha256").as_str())
-            .with_status(200)
-            .with_body(format!("{wrong_checksum}  {asset_name}"))
-            .create();
-
-        let client = http::build_client(10, 30).unwrap();
-        let temp_dir = tempfile::tempdir().unwrap();
-        let install_path = temp_dir.path().join("floo");
-
-        let result = run_update_with(
-            &client,
-            None,
-            &format!("{}/releases", server.url()),
-            &install_path,
-        );
-
-        assert!(result.is_err());
-        assert_eq!(
-            result.unwrap_err().code,
-            crate::errors::ErrorCode::ChecksumMismatch
-        );
+        assert_eq!(result.err().unwrap().code, ErrorCode::ChecksumMismatch);
         assert!(!install_path.exists());
     }
 
     #[test]
-    fn test_release_lookup_404() {
+    fn test_rate_limited_lookup_says_so() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
+        for status in [403, 429] {
+            let mut server = Server::new();
+            let _latest = server
+                .mock("HEAD", "/releases/latest")
+                .with_status(status)
+                .create();
+
+            let (result, _, _dir) = update_against(&server, None);
+
+            let error = result.err().unwrap();
+            assert_eq!(error.code, ErrorCode::ReleaseLookupFailed);
+            assert!(error.message.contains("rate-limits"), "{}", error.message);
+            assert_eq!(
+                error.suggestion.as_deref(),
+                Some("Wait a few minutes, then try again.")
+            );
+        }
+    }
+
+    #[test]
+    fn test_latest_without_a_tag_redirect_is_a_parse_error() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
+        // With no published release, /releases/latest lands on /releases.
         let mut server = Server::new();
-        let _release_mock = server
-            .mock("GET", "/releases/tags/v9.9.9")
-            .match_query(Matcher::Any)
-            .with_status(404)
-            .with_body("not found")
+        let _latest = server
+            .mock("HEAD", "/releases/latest")
+            .with_status(302)
+            .with_header("location", "/releases")
             .create();
+        let _list = server.mock("HEAD", "/releases").with_status(200).create();
 
-        let client = http::build_client(10, 30).unwrap();
-        let temp_dir = tempfile::tempdir().unwrap();
-        let install_path = temp_dir.path().join("floo");
+        let (result, _, _dir) = update_against(&server, None);
 
-        let result = run_update_with(
-            &client,
-            Some("v9.9.9"),
-            &format!("{}/releases", server.url()),
-            &install_path,
-        );
-
-        assert!(result.is_err());
-        assert_eq!(
-            result.unwrap_err().code,
-            crate::errors::ErrorCode::ReleaseLookupFailed
-        );
+        assert_eq!(result.err().unwrap().code, ErrorCode::ReleaseParseError);
     }
 
     #[test]

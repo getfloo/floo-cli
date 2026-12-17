@@ -2,7 +2,6 @@
 import base64
 import hashlib
 import http.server
-import json
 import pathlib
 import ssl
 import subprocess
@@ -26,12 +25,12 @@ openssl("x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key"
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 binary = b"fake-binary-content"
-bodies = {"/binary": binary, "/checksum": hashlib.sha256(binary).hexdigest().encode(),
-          "/signature": base64.b64decode(signature)}
-bodies["/releases/latest"] = json.dumps({"tag_name": "v9999.0.0", "assets": [
-    {"name": asset + suffix, "browser_download_url": "https://releases.test" + path}
-    for suffix, path in [("", "/binary"), (".sha256", "/checksum"), (".sig", "/signature")]
-]}).encode()
+download = "/releases/download/v9999.0.0/" + asset
+bodies = {download: binary, download + ".sha256": hashlib.sha256(binary).hexdigest().encode(),
+          download + ".sig": base64.b64decode(signature)}
+# HEAD /releases/latest redirects to the tag page, as github.com does.
+heads = {"/releases/latest": (302, "https://releases.test/releases/tag/v9999.0.0"),
+         "/releases/tag/v9999.0.0": (200, None)}
 
 
 class Proxy(http.server.BaseHTTPRequestHandler):
@@ -47,6 +46,15 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         self.wfile = self.connection.makefile("wb")
         self.handle_one_request()
         self.wfile.flush()
+
+    def do_HEAD(self):
+        status, location = heads[self.path]
+        self.send_response(status)
+        if location:
+            self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
 
     def do_GET(self):
         body = bodies[self.path]

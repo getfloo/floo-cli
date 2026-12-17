@@ -10,7 +10,15 @@ use crate::output;
 use crate::project_config;
 use serde::Serialize;
 
-const DEPLOY_HINT: &str = "Push a commit to deploy with the updated env vars. Once the app has a dev deploy, `floo deploy --restart` applies them without a code change.";
+/// What makes changed env vars take effect. `floo deploy --restart` only
+/// restarts dev; prod reads its env vars when a release reaches it.
+fn deploy_hint(env: &str) -> &'static str {
+    if env == "prod" {
+        "Prod uses the new values from the app's next prod release: run `floo promote`, or for an app on your own GitHub repo, publish a GitHub release of a commit live in dev."
+    } else {
+        "Push a commit to deploy with the updated env vars. Once the app has a dev deploy, `floo deploy --restart` applies them without a code change."
+    }
+}
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -783,7 +791,7 @@ pub fn set(
     }
 
     if !restart && !output::is_json_mode() {
-        output::info(DEPLOY_HINT, None);
+        output::info(deploy_hint(env), None);
     }
 
     if restart {
@@ -1349,7 +1357,7 @@ pub fn import_vars(
             Some(data),
         );
     } else {
-        output::info(DEPLOY_HINT, None);
+        output::info(deploy_hint(env), None);
     }
 }
 
@@ -1479,7 +1487,7 @@ pub fn import_all_services(app_flag: Option<&str>, env: &str, secret: Option<boo
                 None,
             );
         }
-        output::info(DEPLOY_HINT, None);
+        output::info(deploy_hint(env), None);
     }
 }
 

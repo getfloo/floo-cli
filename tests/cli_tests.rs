@@ -3054,7 +3054,10 @@ fn test_json_version_never_updates_automatically() {
     let staged = stage_test_update(home.path(), "floo");
     let target = home.path().join("install/floo");
     let mut server = Server::new();
-    let check = server.mock("GET", "/latest").expect(0).create();
+    let check = server
+        .mock("HEAD", mockito::Matcher::Any)
+        .expect(0)
+        .create();
     let result = Command::cargo_bin("floo")
         .unwrap()
         .args(["--json", "version"])
@@ -3063,7 +3066,7 @@ fn test_json_version_never_updates_automatically() {
         .env_remove("FLOO_CONFIG_DIR")
         .env_remove("FLOO_NO_UPDATE_CHECK")
         .env("FLOO_UPDATE_TARGET_PATH", &target)
-        .env("FLOO_UPDATE_API_BASE", server.url())
+        .env("FLOO_UPDATE_RELEASES_BASE", server.url())
         .assert()
         .success()
         .stderr(predicate::str::is_empty());
@@ -3109,12 +3112,8 @@ fn test_automatic_update_gate_table() {
         .unwrap();
         let target = home.path().join("install/floo");
         let mut server = Server::new();
-        let check = server
-            .mock("GET", "/latest")
-            .with_status(200)
-            .with_body(r#"{"tag_name":"v0.0.0","assets":[]}"#)
-            .expect(usize::from(expected))
-            .create();
+        let [check, _tag_page] =
+            support::mock_latest_release(&mut server, "", "v0.0.0", usize::from(expected));
         let (_master, slave) = support::stdout_terminal();
         let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin(profile));
         command
@@ -3126,7 +3125,7 @@ fn test_automatic_update_gate_table() {
             .env_remove("FLOO_CONFIG_DIR")
             .env_remove("FLOO_NO_UPDATE_CHECK")
             .env("FLOO_UPDATE_TARGET_PATH", &target)
-            .env("FLOO_UPDATE_API_BASE", server.url())
+            .env("FLOO_UPDATE_RELEASES_BASE", server.url())
             .stdout(if tty {
                 Stdio::from(slave)
             } else {
@@ -3179,11 +3178,12 @@ fn test_version_and_explicit_update_gate_table() {
         let staged = stage_test_update(home.path(), "floo");
         let target = home.path().join("install/floo");
         let mut server = Server::new();
-        let check = server
-            .mock("GET", "/latest")
-            .with_status(200)
-            .with_body(r#"{"tag_name":"v9999.0.0","assets":[]}"#)
-            .expect(requests)
+        let [check, _tag_page] =
+            support::mock_latest_release(&mut server, "", "v9999.0.0", requests);
+        // The release has no assets uploaded yet.
+        let _no_assets = server
+            .mock("GET", mockito::Matcher::Any)
+            .with_status(404)
             .create();
         let (_master, slave) = support::stdout_terminal();
         let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("floo"));
@@ -3194,7 +3194,7 @@ fn test_version_and_explicit_update_gate_table() {
             .env_remove("FLOO_CONFIG_DIR")
             .env_remove("FLOO_NO_UPDATE_CHECK")
             .env("FLOO_UPDATE_TARGET_PATH", &target)
-            .env("FLOO_UPDATE_API_BASE", server.url())
+            .env("FLOO_UPDATE_RELEASES_BASE", server.url())
             .stdout(if tty {
                 Stdio::from(slave)
             } else {
@@ -3248,17 +3248,16 @@ fn test_version_no_warning_when_release_assets_not_yet_uploaded() {
     // was showing "Update check failed: No binary asset found for ..." to the
     // user. ReleaseAssetMissing is a transient race — silently skip it.
     let mut server = Server::new();
-    let _mock = server
-        .mock("GET", "/latest")
-        .with_status(200)
-        .with_header("content-type", "application/json")
-        .with_body(r#"{"tag_name":"v9999.99.99","assets":[]}"#)
+    let _latest = support::mock_latest_release(&mut server, "", "v9999.99.99", 1);
+    let _no_assets = server
+        .mock("GET", mockito::Matcher::Any)
+        .with_status(404)
         .create();
 
     floo()
         .args(["version"])
         .env("HOME", "/tmp/floo-test-version-no-asset-warning")
-        .env("FLOO_UPDATE_API_BASE", format!("{}/", server.url()))
+        .env("FLOO_UPDATE_RELEASES_BASE", format!("{}/", server.url()))
         .assert()
         .success()
         .stderr(predicate::str::contains("Update check failed").not())
@@ -3652,7 +3651,7 @@ fn update_errors_keep_connection_cause_without_request_secrets() {
             .env("NO_PROXY", "*")
             .env("no_proxy", "*")
             .env(
-                "FLOO_UPDATE_API_BASE",
+                "FLOO_UPDATE_RELEASES_BASE",
                 "http://user:request-secret@127.0.0.1:0/releases?signature=signed-secret",
             );
         if json {
