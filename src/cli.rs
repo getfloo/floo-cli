@@ -2098,12 +2098,13 @@ pub enum SandboxesCommands {
 
         /// An image floo keeps ready, instead of --image-file: audio (the default
         /// plus ffmpeg, and torch, torchaudio and torchcodec for CPUs) or browser
-        /// (the default plus Playwright and Chromium; needs --size medium or large).
+        /// (the default plus Playwright and Chromium; needs --size medium, large or xlarge).
         #[arg(long, value_parser = ["audio", "browser"])]
         preset: Option<String>,
 
-        /// small (1 vCPU, 512 MiB), medium (2 vCPUs, 2 GiB) or large (4 vCPUs, 4 GiB).
-        #[arg(long, default_value = "small", value_parser = ["small", "medium", "large"])]
+        /// small (1 vCPU, 512 MiB), medium (2 vCPUs, 2 GiB), large (4 vCPUs, 4 GiB)
+        /// or xlarge (8 vCPUs, 16 GiB; Pro and up).
+        #[arg(long, default_value = "small", value_parser = ["small", "medium", "large", "xlarge"])]
         size: String,
 
         /// Seconds it lives before it ends, up to 86400.
