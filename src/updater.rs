@@ -576,6 +576,11 @@ mod tests {
 
     #[test]
     fn test_run_update_with_mock_server_success() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
         let binary_bytes = b"fake-binary-content";
         let checksum = sha256_hex(binary_bytes);
@@ -608,6 +613,11 @@ mod tests {
 
     #[test]
     fn test_explicit_version_downloads_its_tag_without_a_lookup() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
         let mut server = Server::new();
         let latest = server.mock("HEAD", Matcher::Any).expect(0).create();
@@ -631,6 +641,11 @@ mod tests {
 
     #[test]
     fn test_run_update_with_signature_mismatch() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
         let binary_bytes = b"fake-binary-content";
         let checksum = sha256_hex(binary_bytes);
@@ -664,6 +679,11 @@ mod tests {
 
     #[test]
     fn test_release_requires_signature() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
         let binary_bytes = b"fake-binary-content";
         let checksum = sha256_hex(binary_bytes);
@@ -698,6 +718,11 @@ mod tests {
 
     #[test]
     fn test_run_update_with_checksum_mismatch() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let asset_name = target_asset_name().unwrap();
         let wrong_checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
@@ -721,6 +746,11 @@ mod tests {
 
     #[test]
     fn test_rate_limited_lookup_says_so() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         for status in [403, 429] {
             let mut server = Server::new();
             let _latest = server
@@ -742,6 +772,11 @@ mod tests {
 
     #[test]
     fn test_latest_without_a_tag_redirect_is_a_parse_error() {
+        let _guard = crate::output::GLOBAL_MODE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         // With no published release, /releases/latest lands on /releases.
         let mut server = Server::new();
         let _latest = server
