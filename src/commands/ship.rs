@@ -1015,8 +1015,10 @@ pub(crate) fn hosted_git(path: &Path, clone_url: &str) -> Result<Command, FlooAp
 
 /// Seconds to wait before each retry of a new hosted repo's first push.
 ///
-/// GitHub refuses floo's push token with 403 for a few seconds after it creates a
-/// repository, so the first `floo deploy` failed where a rerun worked.
+/// GitHub refuses floo's push token for a few seconds after it creates a repository,
+/// with 403 or with 404 (the repository isn't visible to the token yet, even after
+/// floo's own check passed on another of GitHub's servers), so the first
+/// `floo deploy` failed where a rerun worked.
 const NEW_REPO_PUSH_WAITS: [u64; 4] = [2, 4, 8, 15];
 
 fn push_hosted(path: &Path, clone_url: &str, branch: &str, quoted: &str, new_repo: bool) {
@@ -1035,7 +1037,7 @@ fn push_hosted(path: &Path, clone_url: &str, branch: &str, quoted: &str, new_rep
         let output = push
             .arg("push")
             .args([clone_url, refspec.as_str()])
-            // Keep stdout for floo's JSON; read git's errors to spot GitHub's 403.
+            // Keep stdout for floo's JSON; read git's errors to spot GitHub's refusal.
             .stdout(Stdio::from(io::stderr()))
             .stderr(Stdio::piped())
             .output();
@@ -1073,10 +1075,11 @@ fn push_hosted(path: &Path, clone_url: &str, branch: &str, quoted: &str, new_rep
     }
 }
 
-/// git's message when GitHub refuses the push credential.
+/// git's message when GitHub refuses the push credential, or can't see the repository yet.
 fn refused_by_github(stderr: &[u8]) -> bool {
     let stderr = String::from_utf8_lossy(stderr);
     stderr.contains("The requested URL returned error: 403")
+        || stderr.contains("The requested URL returned error: 404")
         || (stderr.contains("Permission to") && stderr.contains("denied"))
 }
 
@@ -1088,6 +1091,10 @@ mod tests {
     fn only_github_refusing_the_credential_counts_as_a_refused_push() {
         assert!(refused_by_github(
             b"remote: Permission to floo-hosted/x.git denied to floo[bot].\nfatal: unable to access 'https://github.com/floo-hosted/x.git/': The requested URL returned error: 403\n"
+        ));
+        // getfloo/floo#6199: a push right after the repository was made.
+        assert!(refused_by_github(
+            b"error: RPC failed; HTTP 404 curl 22 The requested URL returned error: 404\nsend-pack: unexpected disconnect while reading sideband packet\nfatal: the remote end hung up unexpectedly\n"
         ));
         assert!(!refused_by_github(
             b" ! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs\n"
