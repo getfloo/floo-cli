@@ -8,7 +8,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::config;
-use crate::errors::FlooError;
+use crate::errors::{ErrorCode, FlooError};
 use crate::updater;
 
 const CACHE_TTL_SECS: u64 = 900; // 15 minutes
@@ -158,52 +158,29 @@ fn build_client(timeout_secs: u64) -> Option<Client> {
     updater::http::build_client(CHECK_TIMEOUT_SECS, timeout_secs).ok()
 }
 
-/// Fetch latest release version from GitHub. Returns (tag_name, full release JSON)
-/// so the caller can reuse the JSON for asset download without a second request.
-fn fetch_latest_release(client: &Client, api_base: &str) -> Option<(String, serde_json::Value)> {
-    let json = updater::fetch_release_json(client, api_base, None).ok()?;
-    let version = json
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .map(ToString::to_string)?;
-    Some((version, json))
-}
-
-fn download_and_stage(current_version: &str, release_json: &serde_json::Value) -> Option<String> {
+/// Download, verify and stage release `tag` if it is newer than the running binary.
+fn download_and_stage(current_version: &str, tag: &str) -> Option<String> {
     let client = build_client(DOWNLOAD_TIMEOUT_SECS)?;
-    let asset_name = updater::target_asset_name().ok()?;
-    let release_asset = updater::release_asset_from_json(release_json, &asset_name).ok()?;
-
-    // Double-check version from full release metadata
-    if !is_newer(&release_asset.version, current_version) {
+    let release = updater::resolve_release(&client, &updater::releases_base(), Some(tag)).ok()?;
+    if !is_newer(&release.version, current_version) {
         return None;
     }
+
+    let binary_bytes = match updater::download_verified(&client, &release) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            match e.code {
+                ErrorCode::ChecksumMismatch => eprintln!("Warning: Downloaded update failed checksum verification. The download may be corrupted. Will retry on next check."),
+                ErrorCode::ReleaseSignatureInvalid => eprintln!("Warning: Downloaded update failed signature verification. Will retry on next check."),
+                _ => {}
+            }
+            return None;
+        }
+    };
 
     let dir = staged_dir()?;
     fs::create_dir_all(&dir).ok()?;
     let dl_path = dir.join(DOWNLOADING_NAME);
-
-    let binary_bytes = updater::download_bytes(&client, &release_asset.binary_url).ok()?;
-    let checksum_bytes = updater::download_bytes(&client, &release_asset.checksum_url).ok()?;
-    let expected = updater::parse_checksum(&String::from_utf8_lossy(&checksum_bytes)).ok()?;
-    let actual = updater::sha256_hex(&binary_bytes);
-
-    if actual != expected {
-        let _ = fs::remove_file(&dl_path);
-        eprintln!("Warning: Downloaded update failed checksum verification. The download may be corrupted. Will retry on next check.");
-        return None;
-    }
-
-    let signature_bytes = updater::download_bytes(&client, &release_asset.signature_url).ok()?;
-    if updater::verify_release_signature(&release_asset.asset_name, &binary_bytes, &signature_bytes)
-        .is_err()
-    {
-        let _ = fs::remove_file(&dl_path);
-        eprintln!(
-            "Warning: Downloaded update failed signature verification. Will retry on next check."
-        );
-        return None;
-    }
 
     // Write to temp file, then rename atomically
     fs::write(&dl_path, &binary_bytes).ok()?;
@@ -219,7 +196,7 @@ fn download_and_stage(current_version: &str, release_json: &serde_json::Value) -
 
     // Write metadata last — its presence signals a complete download
     let meta = StagedUpdateMeta {
-        version: release_asset.version.clone(),
+        version: release.version.clone(),
         staged_at: now_secs(),
     };
     let meta_json = serde_json::to_string(&meta).ok()?;
@@ -229,7 +206,7 @@ fn download_and_stage(current_version: &str, release_json: &serde_json::Value) -
         return None;
     }
 
-    Some(release_asset.version)
+    Some(release.version)
 }
 
 /// Phase 2: Apply a previously staged update. Called at startup before command dispatch.
@@ -325,21 +302,12 @@ pub fn spawn_check(current_version: &str) -> Option<VersionCheckHandle> {
             if staged_binary_exists() {
                 return None;
             }
-            // Cache says newer version exists but no staged binary — spawn download-only
+            // Cache names a newer release but nothing is staged: download it.
             let version = current_version.to_string();
+            let latest = c.latest_version.clone();
             let (tx, rx) = mpsc::channel();
             thread::spawn(move || {
-                // Re-fetch release JSON for asset URLs (cache only stores version string)
-                let Some(client) = build_client(CHECK_TIMEOUT_SECS) else {
-                    let _ = tx.send(CheckResult::UpToDate);
-                    return;
-                };
-                let api_base = updater::releases_api_base();
-                let Some((_, release_json)) = fetch_latest_release(&client, &api_base) else {
-                    let _ = tx.send(CheckResult::UpToDate);
-                    return;
-                };
-                let result = match download_and_stage(&version, &release_json) {
+                let result = match download_and_stage(&version, &latest) {
                     Some(_) => CheckResult::Downloaded,
                     None => CheckResult::UpToDate,
                 };
@@ -357,11 +325,11 @@ pub fn spawn_check(current_version: &str) -> Option<VersionCheckHandle> {
             let _ = tx.send(CheckResult::UpToDate);
             return;
         };
-        let api_base = updater::releases_api_base();
-        let Some((latest, release_json)) = fetch_latest_release(&client, &api_base) else {
+        let Ok(release) = updater::resolve_release(&client, &updater::releases_base(), None) else {
             let _ = tx.send(CheckResult::UpToDate);
             return;
         };
+        let latest = release.version;
 
         // Update cache regardless of whether version is newer
         write_cache(&VersionCache {
@@ -379,7 +347,7 @@ pub fn spawn_check(current_version: &str) -> Option<VersionCheckHandle> {
             return;
         }
 
-        let result = match download_and_stage(&version, &release_json) {
+        let result = match download_and_stage(&version, &latest) {
             Some(_) => CheckResult::Downloaded,
             None => CheckResult::UpToDate,
         };
@@ -405,7 +373,6 @@ impl VersionCheckHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::errors::ErrorCode;
 
     #[test]
     fn background_stages_verified_update_through_tls_proxy() {
