@@ -54,6 +54,30 @@ const APP_CREATE_WAIT: Duration = Duration::from_secs(120);
 const MANAGED_SERVICE_CREATE_WAIT: Duration = Duration::from_secs(330);
 /// A copy restores within 15 minutes on the API, after its database's log is carried.
 const POSTGRES_COPY_WAIT: Duration = Duration::from_secs(30 * 60);
+/// The client's own timeout, for a create that answers as fast as any other call.
+const DEFAULT_WAIT: Duration = Duration::from_secs(30);
+/// Tries of one create whose answer is lost; every try carries the same Idempotency-Key.
+const CREATE_TRIES: u64 = 3;
+
+/// A fresh key for one create: every retry of that create sends the same one.
+fn idempotency_key() -> String {
+    format!("floo-cli-{:032x}", rand::random::<u128>())
+}
+
+/// Whether a create's answer says nothing about whether it happened, so a retry is needed:
+/// no answer, a gateway or availability failure, or the API still running the first try.
+fn answer_lost(sent: &Result<reqwest::blocking::Response, FlooApiError>) -> bool {
+    match sent {
+        Err(error) => error.status_code == 0,
+        Ok(response) => match response.status().as_u16() {
+            502..=504 => true,
+            409 => response
+                .headers()
+                .contains_key(reqwest::header::RETRY_AFTER),
+            _ => false,
+        },
+    }
+}
 
 impl FlooClient {
     pub fn new(config: Option<FlooConfig>) -> Result<Self, FlooApiError> {
@@ -61,7 +85,7 @@ impl FlooClient {
         let client = Client::builder()
             .user_agent(crate::constants::USER_AGENT)
             .default_headers(timezone_header())
-            .timeout(Duration::from_secs(30))
+            .timeout(DEFAULT_WAIT)
             .build()
             .map_err(|e| {
                 FlooApiError::new(
@@ -311,9 +335,8 @@ impl FlooClient {
     /// app that was made from this source is never reported as a failed create.
     pub fn create_app_with_source(&self, name: &str, source: &Value) -> Result<App, FlooApiError> {
         let body = serde_json::json!({"name": name, "source": source});
-        let request = self.client.post(self.url("/v1/apps")).json(&body);
         let created = self
-            .send_waiting(request, APP_CREATE_WAIT)
+            .create_once("/v1/apps", &body, APP_CREATE_WAIT)
             .and_then(|response| self.handle_response(response));
         match created {
             Err(error) if error.status_code == 0 || error.status_code >= 500 => {
@@ -528,9 +551,10 @@ impl FlooClient {
 
     /// Create an app API key consumer with the given name.
     pub fn create_app_consumer(&self, app_id: &str, name: &str) -> Result<Value, FlooApiError> {
-        let resp = self.post_json(
+        let resp = self.create_once(
             &format!("/v1/apps/{app_id}/consumers"),
             &serde_json::json!({"name": name}),
+            DEFAULT_WAIT,
         )?;
         self.handle_response(resp)
     }
@@ -561,9 +585,10 @@ impl FlooClient {
         consumer_id: &str,
         body: &Value,
     ) -> Result<Value, FlooApiError> {
-        let resp = self.post_json(
+        let resp = self.create_once(
             &format!("/v1/apps/{app_id}/consumers/{consumer_id}/keys"),
             body,
+            DEFAULT_WAIT,
         )?;
         self.handle_response(resp)
     }
@@ -1046,8 +1071,7 @@ impl FlooClient {
             )
         })?;
         let path = format!("/v1/apps/{app_id}/managed-services");
-        let req = self.client.post(self.url(&path)).json(&value);
-        let resp = self.send_waiting(req, MANAGED_SERVICE_CREATE_WAIT)?;
+        let resp = self.create_once(&path, &value, MANAGED_SERVICE_CREATE_WAIT)?;
         self.handle_response(resp)
     }
 
@@ -1180,8 +1204,7 @@ impl FlooClient {
         if let Some(to) = to {
             body["to"] = to.into(); // left out: a branch of the database as it is now
         }
-        let req = self.client.post(self.url(&path)).json(&body);
-        let resp = self.send_waiting(req, POSTGRES_COPY_WAIT)?;
+        let resp = self.create_once(&path, &body, POSTGRES_COPY_WAIT)?;
         self.handle_response_value(resp)
     }
 
@@ -1602,8 +1625,7 @@ impl FlooClient {
     /// Create a sandbox. Its image builds the first time it is asked for, which
     /// can take minutes, so this waits as long as the API does.
     pub fn create_sandbox(&self, body: &Value) -> Result<Value, FlooApiError> {
-        let req = self.client.post(self.url("/v1/orgs/sandboxes")).json(body);
-        let resp = self.send_waiting(req, SANDBOX_CREATE_WAIT)?;
+        let resp = self.create_once("/v1/orgs/sandboxes", body, SANDBOX_CREATE_WAIT)?;
         self.handle_response_value(resp)
     }
 
@@ -1660,6 +1682,32 @@ impl FlooClient {
         self.apply_headers(req.timeout(wait))
             .send()
             .map_err(|e| FlooApiError::new(0, "CONNECTION_ERROR", e.to_string()))
+    }
+
+    /// POST a create at most once: it carries an Idempotency-Key, and a try whose answer
+    /// is lost is sent again with the same key, so the API makes the resource once and
+    /// answers the retry with the first result.
+    fn create_once(
+        &self,
+        path: &str,
+        body: &Value,
+        wait: Duration,
+    ) -> Result<reqwest::blocking::Response, FlooApiError> {
+        let key = idempotency_key();
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let request = self
+                .client
+                .post(self.url(path))
+                .json(body)
+                .header("Idempotency-Key", &key);
+            let sent = self.send_waiting(request, wait);
+            if tries == CREATE_TRIES || !answer_lost(&sent) {
+                return sent;
+            }
+            std::thread::sleep(Duration::from_secs(tries));
+        }
     }
 
     pub fn terminate_sandbox(&self, sandbox_id: &str) -> Result<(), FlooApiError> {
