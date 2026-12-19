@@ -585,10 +585,9 @@ impl FlooClient {
         consumer_id: &str,
         body: &Value,
     ) -> Result<Value, FlooApiError> {
-        let resp = self.create_once(
+        let resp = self.post_json(
             &format!("/v1/apps/{app_id}/consumers/{consumer_id}/keys"),
             body,
-            DEFAULT_WAIT,
         )?;
         self.handle_response(resp)
     }
@@ -1071,7 +1070,8 @@ impl FlooClient {
             )
         })?;
         let path = format!("/v1/apps/{app_id}/managed-services");
-        let resp = self.create_once(&path, &value, MANAGED_SERVICE_CREATE_WAIT)?;
+        let req = self.client.post(self.url(&path)).json(&value);
+        let resp = self.send_waiting(req, MANAGED_SERVICE_CREATE_WAIT)?;
         self.handle_response(resp)
     }
 
@@ -1204,7 +1204,8 @@ impl FlooClient {
         if let Some(to) = to {
             body["to"] = to.into(); // left out: a branch of the database as it is now
         }
-        let resp = self.create_once(&path, &body, POSTGRES_COPY_WAIT)?;
+        let req = self.client.post(self.url(&path)).json(&body);
+        let resp = self.send_waiting(req, POSTGRES_COPY_WAIT)?;
         self.handle_response_value(resp)
     }
 
