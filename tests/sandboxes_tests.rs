@@ -267,6 +267,59 @@ fn create_sends_what_was_asked_and_prints_only_the_id_on_stdout() {
 }
 
 #[test]
+fn a_create_whose_answer_is_lost_is_sent_again_with_its_idempotency_key() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let key = Matcher::Regex("^floo-cli-[0-9a-f]{32}$".to_string());
+    let lost = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .match_header("idempotency-key", key.clone())
+        .with_status(503)
+        .expect(1)
+        .create();
+    let replayed = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .match_header("idempotency-key", key)
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_header("idempotent-replayed", "true")
+        .with_body(format!(
+            r#"{{"id":"{SANDBOX}","app_id":"00000000-0000-0000-0000-000000000001","app_name":"agents"}}"#
+        ))
+        .expect(1)
+        .create();
+
+    floo()
+        .args(["sandboxes", "create", "--app", "agents"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(format!("{SANDBOX}\n"));
+    lost.assert();
+    replayed.assert();
+}
+
+#[test]
+fn a_refused_create_is_not_sent_again() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let refused = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .with_status(403)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"detail":{"code":"PLAN_REQUIRED","message":"Sandboxes need Pro."}}"#)
+        .expect(1)
+        .create();
+
+    floo()
+        .args(["sandboxes", "create", "--app", "agents"])
+        .env("HOME", home.path())
+        .assert()
+        .failure();
+    refused.assert();
+}
+
+#[test]
 fn create_sends_the_network_it_may_reach_and_refuses_block_beside_an_allowlist() {
     let mut server = Server::new();
     let home = setup_config(&server);
