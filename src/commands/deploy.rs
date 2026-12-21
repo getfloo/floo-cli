@@ -820,6 +820,7 @@ fn cron_json(resolved: &project_config::ResolvedApp) -> Vec<serde_json::Value> {
             serde_json::json!({
                 "name": name,
                 "schedule": cfg.schedule,
+                "timezone": cfg.timezone.as_deref().unwrap_or("UTC"),
                 "command": cfg.command,
                 "service": cfg.service,
                 "timeout": cfg.timeout.unwrap_or(300),
