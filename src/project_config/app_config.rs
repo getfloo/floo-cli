@@ -18,6 +18,10 @@ use super::SCHEMA_URL;
 pub struct CronJobConfig {
     /// Cron expression (e.g. `"0 9 * * *"` for 9am daily).
     pub schedule: String,
+    /// IANA time zone the schedule reads in (e.g. `"America/New_York"`); the API checks
+    /// it and reads the schedule in UTC when it is left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
     /// Shell command to execute inside the container.
     pub command: String,
     /// Which service's image to run the command in.
