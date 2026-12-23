@@ -280,6 +280,39 @@ fn server_supported_app_keys_survive_roundtrip() {
 }
 
 #[test]
+fn request_timeout_seconds_is_an_integer_from_1_to_3600() {
+    for (table, service) in [
+        ("resources", ""),
+        ("services.api", "type = 'api'\npath = '.'\n"),
+    ] {
+        for (value, accepted) in [
+            ("1", true),
+            ("3600", true),
+            ("0", false),
+            ("3601", false),
+            ("-1", false),
+            ("1.5", false),
+            ("true", false),
+            ("'600'", false),
+        ] {
+            let manifest = format!(
+                "[app]\nname = 'my-app'\n[{table}]\n{service}request_timeout_seconds = {value}\n"
+            );
+            let parsed = toml::from_str::<super::AppFileConfig>(&manifest);
+            assert_eq!(parsed.is_ok(), accepted, "{table}, {value}");
+            if let Err(error) = parsed {
+                assert!(
+                    error
+                        .to_string()
+                        .contains("request_timeout_seconds must be an integer between 1 and 3600"),
+                    "{error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn route_and_preview_contents_remain_server_validated() {
     let _guard = crate::output::GLOBAL_MODE_LOCK.lock().unwrap();
     crate::output::set_json_mode(false);

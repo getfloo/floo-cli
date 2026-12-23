@@ -54,6 +54,9 @@ pub fn discover_services(resolved: &ResolvedApp) -> Result<Vec<ServiceConfig>, F
             let max_request_body_mb = entry
                 .max_request_body_mb
                 .or_else(|| global_resources.and_then(|r| r.max_request_body_mb));
+            let request_timeout_seconds = entry
+                .request_timeout_seconds
+                .or_else(|| global_resources.and_then(|r| r.request_timeout_seconds));
             let min_instances = entry.min_instances.or_else(|| {
                 (service_type != ServiceType::Worker)
                     .then(|| global_resources.and_then(|r| r.min_instances))
@@ -70,6 +73,7 @@ pub fn discover_services(resolved: &ResolvedApp) -> Result<Vec<ServiceConfig>, F
                 memory,
                 max_instances,
                 max_request_body_mb,
+                request_timeout_seconds,
                 min_instances,
                 instances: entry.instances,
                 migrate_command: entry.migrate_command.clone(),
@@ -209,6 +213,7 @@ fn apply_service_file_resources(
         svc.memory = res.memory.clone();
         svc.max_instances = res.max_instances;
         svc.max_request_body_mb = res.max_request_body_mb;
+        svc.request_timeout_seconds = res.request_timeout_seconds;
         svc.min_instances = (!is_worker).then_some(res.min_instances).flatten();
     }
     // Fall back to global for any fields still None
@@ -224,6 +229,9 @@ fn apply_service_file_resources(
         }
         if svc.max_request_body_mb.is_none() {
             svc.max_request_body_mb = global.max_request_body_mb;
+        }
+        if svc.request_timeout_seconds.is_none() {
+            svc.request_timeout_seconds = global.request_timeout_seconds;
         }
         if !is_worker && svc.min_instances.is_none() {
             svc.min_instances = global.min_instances;
@@ -241,6 +249,7 @@ fn apply_app_service_overrides(
         || declaration.memory.is_some()
         || declaration.max_instances.is_some()
         || declaration.max_request_body_mb.is_some()
+        || declaration.request_timeout_seconds.is_some()
         || declaration.min_instances.is_some()
     {
         return Err(FlooError::new(ErrorCode::InvalidProjectConfig,
@@ -266,6 +275,9 @@ fn apply_app_service_overrides(
     }
     if entry.max_request_body_mb.is_some() {
         svc.max_request_body_mb = entry.max_request_body_mb;
+    }
+    if entry.request_timeout_seconds.is_some() {
+        svc.request_timeout_seconds = entry.request_timeout_seconds;
     }
     if svc.service_type != ServiceType::Worker && entry.min_instances.is_some() {
         svc.min_instances = entry.min_instances;
@@ -563,6 +575,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -586,6 +599,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -694,6 +708,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -843,6 +858,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -915,6 +931,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1013,6 +1030,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1129,6 +1147,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1186,6 +1205,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 migrate_command: None,
@@ -1200,6 +1220,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 migrate_command: None,
@@ -1223,6 +1244,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 migrate_command: None,
@@ -1237,6 +1259,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 migrate_command: None,
@@ -1261,6 +1284,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 migrate_command: None,
@@ -1275,6 +1299,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 migrate_command: None,
@@ -1341,6 +1366,7 @@ ingress = "public"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1438,6 +1464,7 @@ ingress = "internal"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1461,6 +1488,7 @@ ingress = "internal"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1555,6 +1583,7 @@ ingress = "internal"
                 memory: Some("4Gi".to_string()),
                 max_instances: Some(5),
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1578,6 +1607,7 @@ ingress = "internal"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1700,6 +1730,7 @@ command = "node worker.js"
                 memory: None,               // will inherit global
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1730,6 +1761,7 @@ command = "node worker.js"
                 memory: Some("2Gi".to_string()),
                 max_instances: Some(3),
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
             }),
             services: services_map,
@@ -1764,6 +1796,7 @@ command = "node worker.js"
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: None,
             migrate_command: None,
@@ -1773,6 +1806,7 @@ command = "node worker.js"
             memory: Some("512Mi".to_string()),
             max_instances: Some(3),
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: Some(1),
         };
 
@@ -1794,6 +1828,7 @@ command = "node worker.js"
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: None,
             migrate_command: None,
@@ -1803,6 +1838,7 @@ command = "node worker.js"
             memory: Some("512Mi".to_string()),
             max_instances: Some(2),
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: Some(0),
         };
         let service_file = Some(ResourceConfig {
@@ -1810,6 +1846,7 @@ command = "node worker.js"
             memory: None,
             max_instances: Some(4),
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: Some(1),
         });
         let app_override = AppServiceEntry {
@@ -1827,10 +1864,12 @@ command = "node worker.js"
                 max_instances: Some(8),
                 min_instances: Some(2),
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
             }),
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: None,
             dev_command: None,
@@ -1861,6 +1900,7 @@ command = "node worker.js"
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: Some(2),
             migrate_command: None,
@@ -1878,6 +1918,7 @@ command = "node worker.js"
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: Some(0),
             dev_command: None,
@@ -1920,6 +1961,7 @@ command = "node worker.js"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -1988,6 +2030,7 @@ command = "node worker.js"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -2011,6 +2054,7 @@ command = "node worker.js"
                 memory: None,
                 max_instances: None,
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
                 instances: None,
                 dev_command: None,
@@ -2087,6 +2131,7 @@ command = "node worker.js"
                 memory: Some("4Gi".to_string()),
                 max_instances: Some(5),
                 max_request_body_mb: None,
+                request_timeout_seconds: None,
                 min_instances: None,
             }),
             env: None,
@@ -2157,6 +2202,7 @@ command = "node worker.js"
                         memory: None,
                         max_instances: None,
                         max_request_body_mb: None,
+                        request_timeout_seconds: None,
                         min_instances: None,
                         instances: None,
                         dev_command: None,
@@ -2226,6 +2272,7 @@ command = "node worker.js"
                         memory: None,
                         max_instances: None,
                         max_request_body_mb: None,
+                        request_timeout_seconds: None,
                         min_instances: None,
                         instances: None,
                         dev_command: None,

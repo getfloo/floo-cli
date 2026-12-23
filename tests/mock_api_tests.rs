@@ -165,7 +165,7 @@ fn mock_services_single_for_env(server: &mut Server, environment: Option<&str>) 
         .match_query(Matcher::AllOf(query))
         .with_status(200)
         .with_header("content-type", "application/json")
-        .with_body(r#"{"services":[{"id":"svc-web-1","name":"web","type":"web","status":"live","url":"https://my-app-dev-web.on.getfloo.com","port":3000,"cpu":"2","memory":"1Gi","max_instances":10,"min_instances":1,"instances":null,"max_request_body_mb":32,"runtime_plan":{"env":"dev","service_type":"web","availability":"warm","declared":{"cpu":"2","memory":"1Gi","min_instances":1,"max_instances":10,"instances":null},"effective":{"cpu":"2","memory":"1Gi","min_instances":1,"max_instances":10,"instances":null},"sources":{"cpu":"configured","memory":"configured","min_instances":"configured","max_instances":"configured","instances":null},"cpu_allocation":"request_based","cpu_allocation_reason":"http_request_scoped","warnings":[]}}]}"#)
+        .with_body(r#"{"services":[{"id":"svc-web-1","name":"web","type":"web","status":"live","url":"https://my-app-dev-web.on.getfloo.com","port":3000,"cpu":"2","memory":"1Gi","max_instances":10,"min_instances":1,"instances":null,"max_request_body_mb":32,"request_timeout_seconds":3600,"runtime_plan":{"env":"dev","service_type":"web","availability":"warm","declared":{"cpu":"2","memory":"1Gi","min_instances":1,"max_instances":10,"instances":null},"effective":{"cpu":"2","memory":"1Gi","min_instances":1,"max_instances":10,"instances":null},"sources":{"cpu":"configured","memory":"configured","min_instances":"configured","max_instances":"configured","instances":null},"cpu_allocation":"request_based","cpu_allocation_reason":"http_request_scoped","warnings":[]}}]}"#)
         .create()
 }
 
@@ -4131,6 +4131,7 @@ fn test_services_list_json_returns_both_app_and_managed_services() {
     assert_eq!(service["max_instances"], 10);
     assert_eq!(service["min_instances"], 1);
     assert_eq!(service["max_request_body_mb"], 32);
+    assert_eq!(service["request_timeout_seconds"], 3600);
     assert_eq!(service["runtime_plan"]["env"], "dev");
     assert_eq!(service["runtime_plan"]["availability"], "warm");
     assert_eq!(service["runtime_plan"]["cpu_allocation"], "request_based");
@@ -4772,6 +4773,7 @@ fn test_services_show_user_managed() {
     assert_eq!(service["max_instances"], 10);
     assert_eq!(service["min_instances"], 1);
     assert_eq!(service["max_request_body_mb"], 32);
+    assert_eq!(service["request_timeout_seconds"], 3600);
 }
 
 #[test]
@@ -4836,6 +4838,7 @@ fn test_services_show_human_renders_configured_resources() {
         .stderr(predicate::str::contains("Min instances:    1"))
         .stderr(predicate::str::contains("Max instances:    10"))
         .stderr(predicate::str::contains("Max request body: 32 MiB"))
+        .stderr(predicate::str::contains("Request timeout:  3600 s"))
         .stderr(predicate::str::contains("Effective runtime (dev):"))
         .stderr(predicate::str::contains(
             "Availability: warm (1–10 instances)",
@@ -4972,7 +4975,7 @@ fn test_services_runtime_without_new_fields_preserves_human_output() {
             "  Port:    3000\n  Configured resources:\n",
             "    CPU:              -\n    Memory:           -\n",
             "    Min instances:    -\n    Max instances:    -\n",
-            "    Worker instances: -\n    Max request body: -\n",
+            "    Worker instances: -\n    Max request body: -\n    Request timeout:  -\n",
             "  Effective runtime (dev):\n",
             "    Availability: on demand (0–3 instances)\n",
             "    CPU / memory: 1 / 512Mi\n",

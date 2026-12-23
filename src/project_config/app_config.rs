@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::errors::{ErrorCode, FlooError};
 
 use super::service_config::{
-    deserialize_max_request_body_mb, validate_max_request_body_mb, ResourceConfig,
-    ServiceEnvContract, ServiceIngress,
+    deserialize_max_request_body_mb, deserialize_request_timeout_seconds,
+    validate_max_request_body_mb, ResourceConfig, ServiceEnvContract, ServiceIngress,
 };
 use super::SCHEMA_URL;
 
@@ -484,6 +484,12 @@ pub struct AppServiceEntry {
         deserialize_with = "deserialize_max_request_body_mb"
     )]
     pub max_request_body_mb: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_request_timeout_seconds"
+    )]
+    pub request_timeout_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_instances: Option<u32>,
     /// Exact always-on instance count for a `worker` service (getfloo/floo#1801).
@@ -562,6 +568,7 @@ impl AppServiceEntry {
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: None,
             dev_command: None,

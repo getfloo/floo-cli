@@ -64,6 +64,7 @@ memory = "512Mi"
 min_instances = 0
 max_instances = 2
 max_request_body_mb = 10
+request_timeout_seconds = 600
 [services.web]
 type = "web"
 path = "."
@@ -77,6 +78,7 @@ memory = "512Mi"
 min_instances = 0
 max_instances = 2
 max_request_body_mb = 20
+request_timeout_seconds = 1200
 dev_command = "npm run dev"
 migrate_command = "./migrate.sh"
 command = "npm start"
@@ -98,6 +100,7 @@ memory = "512Mi"
 min_instances = 0
 max_instances = 2
 max_request_body_mb = 30
+request_timeout_seconds = 3600
 [environments.preview]
 access_mode = "accounts"
 [environments.preview.edge]

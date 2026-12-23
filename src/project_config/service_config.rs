@@ -38,6 +38,27 @@ pub(super) fn validate_max_request_body_mb(value: Option<u64>) -> Result<(), Flo
     Ok(())
 }
 
+// Mirrors floo/api/app/schemas/environment_resources.py::MAX_REQUEST_TIMEOUT_SECONDS.
+pub(super) const MAX_REQUEST_TIMEOUT_SECONDS: u64 = 3600;
+
+fn request_timeout_seconds_error() -> String {
+    format!(
+        "request_timeout_seconds must be an integer between 1 and {MAX_REQUEST_TIMEOUT_SECONDS}"
+    )
+}
+
+pub(super) fn deserialize_request_timeout_seconds<'de, D>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<u64>::deserialize(deserializer)
+        .ok()
+        .filter(|value| value.is_none_or(|v| (1..=MAX_REQUEST_TIMEOUT_SECONDS).contains(&v)))
+        .ok_or_else(|| serde::de::Error::custom(request_timeout_seconds_error()))
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceConfig {
@@ -53,6 +74,12 @@ pub struct ResourceConfig {
         deserialize_with = "deserialize_max_request_body_mb"
     )]
     pub max_request_body_mb: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_request_timeout_seconds"
+    )]
+    pub request_timeout_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_instances: Option<u32>,
 }
@@ -255,6 +282,12 @@ pub struct ServiceConfig {
         deserialize_with = "deserialize_max_request_body_mb"
     )]
     pub max_request_body_mb: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_request_timeout_seconds"
+    )]
+    pub request_timeout_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_instances: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -373,6 +406,7 @@ impl ServiceSection {
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: self.min_instances,
             instances: self.instances,
             migrate_command: self.migrate_command.clone(),
@@ -815,6 +849,7 @@ ingress = "internal"
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: None,
             migrate_command: None,
@@ -1054,6 +1089,7 @@ port = 8000
             memory: None,
             max_instances: None,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: None,
             migrate_command: None,
@@ -1076,6 +1112,7 @@ port = 8000
             memory: Some("4Gi".to_string()),
             max_instances: Some(5),
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances: None,
             instances: None,
             migrate_command: None,
