@@ -225,6 +225,10 @@ fn render_app_service(svc: &crate::api_types::ApiService, service_name: &str, ap
         .max_request_body_mb
         .map(|size| format!("{size} MiB"))
         .unwrap_or_else(|| "-".to_string());
+    let request_timeout = svc
+        .request_timeout_seconds
+        .map(|seconds| format!("{seconds} s"))
+        .unwrap_or_else(|| "-".to_string());
 
     output::info(&format!("Service {service_name} ({app_name}):"), None);
     output::info(&format!("  Type:    {svc_type}"), None);
@@ -239,6 +243,7 @@ fn render_app_service(svc: &crate::api_types::ApiService, service_name: &str, ap
     output::info(&format!("    Max instances:    {max_instances}"), None);
     output::info(&format!("    Worker instances: {instances}"), None);
     output::info(&format!("    Max request body: {max_request_body}"), None);
+    output::info(&format!("    Request timeout:  {request_timeout}"), None);
 
     if let Some(runtime) = &svc.runtime_plan {
         let environment = runtime.env.as_deref().unwrap_or("selected environment");

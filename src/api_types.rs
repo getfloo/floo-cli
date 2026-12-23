@@ -866,6 +866,8 @@ pub struct ApiService {
     #[serde(default)]
     pub max_request_body_mb: Option<u64>,
     #[serde(default)]
+    pub request_timeout_seconds: Option<u64>,
+    #[serde(default)]
     pub runtime_plan: Option<ApiRuntimePlan>,
 }
 

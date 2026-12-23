@@ -2816,6 +2816,7 @@ mod tests {
             memory: None,
             max_instances,
             max_request_body_mb: None,
+            request_timeout_seconds: None,
             min_instances,
             instances,
             migrate_command: None,
@@ -2823,7 +2824,7 @@ mod tests {
     }
 
     #[test]
-    fn test_max_request_body_mb_manifest_resource_precedence() {
+    fn test_gateway_and_timeout_manifest_resource_precedence() {
         output::set_json_mode(false);
         output::set_dry_run_mode(false);
         // Exercise all discovery paths and each level of resource precedence.
@@ -2839,7 +2840,9 @@ mod tests {
         ] {
             let dir = TempDir::new().unwrap();
             let resource = |value: Option<u64>| {
-                value.map_or(String::new(), |v| format!("max_request_body_mb = {v}"))
+                value.map_or(String::new(), |v| {
+                    format!("max_request_body_mb = {v}\nrequest_timeout_seconds = {v}")
+                })
             };
             let path = if mode == "delegated" { "api" } else { "." };
             fs::create_dir_all(dir.path().join(path)).unwrap();
@@ -2890,6 +2893,7 @@ port = 8000
             let services = project_config::discover_services(&resolved).unwrap();
             assert_eq!(services.len(), 1);
             assert_eq!(services[0].max_request_body_mb, expected, "{mode}");
+            assert_eq!(services[0].request_timeout_seconds, expected, "{mode}");
         }
     }
 
