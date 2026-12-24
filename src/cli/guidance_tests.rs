@@ -432,6 +432,7 @@ fn first_party_guidance_matches_clap() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut markdown = vec![root.join("README.md")];
     collect_markdown_files(&root.join("plugin/skills"), &mut markdown);
+    collect_markdown_files(&root.join("skills"), &mut markdown);
     if let Some(external_root) = std::env::var_os("FLOO_EXTERNAL_GUIDANCE_DIR") {
         let external_root = PathBuf::from(external_root);
         assert!(

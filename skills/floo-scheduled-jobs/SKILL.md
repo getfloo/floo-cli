@@ -1,15 +1,27 @@
 ---
 name: floo-scheduled-jobs
-description: Use when an app needs a scheduled or recurring task, such as a nightly sync, a report email, or a cleanup job, running next to the deployed app without a separate scheduler service.
+description: Configure a UTC cron schedule for an existing floo service and verify the job in dev.
 ---
 
-# Scheduled jobs on floo
+# Schedule a floo job
 
-floo (https://getfloo.com) runs shell commands on a schedule, in UTC, inside
-the app's own container image. Declare `[cron.<name>]` sections in
-`floo.app.toml`; every deploy syncs them.
+Confirm the timezone, service, command and side effects. Make retries safe
+by recording a unique run key before writing results. Test with sample data
+and disable real notifications in dev.
 
-Read https://getfloo.com/docs/guides/cron-jobs for the current config.
+For 09:00 UTC daily, adapt this example to an existing service and a script
+present in its image. Check for another scheduler running the same job.
 
-New to floo? Start with https://getfloo.com/agents.md. Use
-`floo docs --json` to find the current docs page for a topic.
+```toml
+[cron.daily-report]
+schedule = "0 9 * * *"
+command = "python scripts/daily_report.py"
+service = "web"
+```
+
+Add the section to `floo.app.toml` only after agreeing on the schedule.
+A dev deploy activates dev jobs. Prod runs independently. After approval
+and deploy, check `floo cron list --app "$APP"` with the app name in `APP`.
+Verify the next scheduled run's result before requesting a prod release.
+
+[Cron jobs](https://getfloo.com/docs/guides/cron-jobs) · [Pricing](https://getfloo.com/pricing)

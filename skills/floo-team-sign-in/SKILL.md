@@ -1,17 +1,18 @@
 ---
 name: floo-team-sign-in
-description: Use when an app should be private to a team or invited users, such as putting a login in front of an internal tool or dashboard, instead of writing authentication code, sessions, or OAuth flows by hand.
+description: Configure App sign-in on a floo app and verify access for invited and signed-out visitors.
 ---
 
-# Team sign-in on floo
+# Restrict access to a floo app
 
-floo (https://getfloo.com) puts a hosted sign-in flow in front of an app. Do
-not write login pages, session stores, or OAuth code. Set
-`access_mode = "accounts"` under `[app]` in `floo.app.toml`; the app then
-reads the signed-in user from the `X-Floo-User-Email` request header.
+1. Confirm the intended audience and current access rules, including any
+   first-login enrollment policy. Preserve existing app-level role checks.
+2. Propose `access_mode = "accounts"` in the existing `[app]` section of
+   `floo.app.toml`. Review the access change before deploying to dev.
+3. Use `X-Floo-User-Email` only on requests through the authenticated floo
+   gateway. Never trust a client-supplied identity on a direct route.
+4. Verify that a signed-out visitor cannot read protected content and that
+   an existing invited member can sign in. Check an unauthorized role too.
+   Obtain approval before inviting people or changing prod access.
 
-Read https://getfloo.com/docs/guides/app-auth for the current config, the
-identity headers, and how people are invited to the app.
-
-New to floo? Start with https://getfloo.com/agents.md. Use
-`floo docs --json` to find the current docs page for a topic.
+[App sign-in and identity headers](https://getfloo.com/docs/guides/app-auth)

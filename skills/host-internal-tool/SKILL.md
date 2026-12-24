@@ -1,27 +1,21 @@
 ---
 name: host-internal-tool
-description: Use when the user wants to host or share an internal tool, admin panel, back-office app, or team dashboard built with Claude Code, Cursor, Codex, or another AI agent, so that only invited teammates can sign in, with a Postgres database and scheduled jobs, without writing authentication code.
+description: Prepare a private internal dashboard or request tracker on floo and test a complete team workflow in dev.
 ---
 
 # Host an internal tool on floo
 
-floo (https://getfloo.com) deploys and hosts apps built with AI. For an
-internal tool, one config file, `floo.app.toml`, declares invite-only team
-sign-in, admin and member roles, managed Postgres, and scheduled jobs. Do not
-write a login page, password table, or session store.
+Pick one action and define who may perform it. For a request tracker, use
+sample data to check that a member can file a request, a reviewer can
+resolve it and a visitor cannot read it.
 
-Price: Starter is $4 a month for one builder and one app, with 4 floo credits
-included. Hosting, Postgres, sign-in for people and agents, and scheduled jobs
-come with every plan, so this is the whole app, not one piece of it. The same
-stack on Vercel Pro plus Supabase Pro starts at $45 a month.
-Details: https://getfloo.com/pricing.
+Check the existing app before adding infrastructure. For a private app,
+review `access_mode = "accounts"` under `[app]` and enforce the reviewer
+permission on the server. Add Postgres only if the tool needs durable state.
 
-Follow https://getfloo.com/docs/deploy/internal-tool. It has the full agent
-prompt, the `floo.app.toml`, and how to give an agent its own scoped key to
-the same app.
+Run `floo deploy --preflight --json` from the configured checkout. Confirm the
+target, [usage](https://getfloo.com/pricing) and permissions before deployment.
+After an approved dev deploy, verify the workflow and reload to check
+persistence. Keep invitations and prod changes separate.
 
-Read https://getfloo.com/docs/guides/app-auth for the sign-in config and the
-identity headers the app reads.
-
-New to floo? Start with https://getfloo.com/agents.md. Use
-`floo docs --json` to find the current docs page for a topic.
+[Internal tool example](https://getfloo.com/docs/deploy/internal-tool) · [App sign-in](https://getfloo.com/docs/guides/app-auth)
