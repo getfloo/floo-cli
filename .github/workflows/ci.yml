@@ -120,7 +120,9 @@ jobs:
           key: ${{ runner.os }}-cargo-coverage-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Install cargo-tarpaulin
-        run: cargo install cargo-tarpaulin
+        # The stdout report needs no Coveralls upload client. Omit its
+        # OpenSSL dependency on the lean runner and keep wasm support.
+        run: cargo install cargo-tarpaulin --version 0.39.0 --no-default-features --features wasm
 
       - name: Run coverage
         run: cargo tarpaulin --out stdout --skip-clean
