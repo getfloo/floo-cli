@@ -86,6 +86,26 @@ the installed binary.
 For agent setup and the JSON output contract, read the
 [agent guide](https://getfloo.com/docs/guides/agent-setup).
 
+## Agent skills
+
+List the tasks, then install the one you need in the current project.
+These commands require Node.js. They install instructions for your agent.
+Install the CLI separately to run floo commands.
+
+```sh
+npx skills add getfloo/floo-cli --list
+npx skills add getfloo/floo-cli --skill deploy-to-floo
+```
+
+For a first check, ask “Show me the planned deploy target and the first
+blocker. Do not push or create anything.” Once the plan matches your app,
+approve a dev deploy from the default branch and ask for the live commit
+and URL.
+
+Use [floo-sandbox](skills/floo-sandbox/SKILL.md) for an isolated command
+or [floo-postgres](skills/floo-postgres/SKILL.md) to check a database
+connection. [All task skills](skills/) · [Pricing](https://getfloo.com/pricing)
+
 ## Claude Code plugin
 
 The floo plugin gives Claude Code the floo skill and the floo MCP server

@@ -1,24 +1,22 @@
 ---
 name: migrate-to-floo
-description: Use when the user wants to move an existing app off Vercel or Heroku, or asks for an alternative to one of them, and the app can run in a container with a Postgres database, team sign-in, or scheduled jobs.
+description: Plan a migration from Vercel or Heroku to floo and test a parallel dev deployment before cutover.
 ---
 
-# Move an app to floo
+# Plan a migration to floo
 
-floo (https://getfloo.com) runs any app that runs in a container. The app
-stays a Dockerfile, standard Postgres, and one `floo.app.toml` in the repo,
-with no floo SDK in the code, so it can move again later.
+Inventory the build, start command, routes, persistent data, cron jobs and
+environment variable names. Keep values private. Flag platform-specific
+features that need replacements before changing files.
 
-Read the guide for the platform the app is leaving, and follow it:
+Map the runtime to a Dockerfile and services in `floo.app.toml`. Keep the
+original app serving traffic. Disable outbound jobs and use synthetic data
+in the proposed dev environment.
 
-- Vercel: https://getfloo.com/docs/migrate/from-vercel
-- Heroku: https://getfloo.com/docs/migrate/from-heroku
+Review the diff, `floo deploy --preflight --json` and
+[pricing](https://getfloo.com/pricing). With approval, deploy to dev and
+compare representative requests against the existing app. Record a rollback
+plan. Require explicit approval for copying real data, changing DNS or
+retiring resources.
 
-Each guide maps the old config (`vercel.json`, or `Procfile` and `app.json`)
-to a Dockerfile and `floo.app.toml`, lists what the old platform does better,
-and covers moving the database. Tell the user about any feature the guide
-says has no floo equivalent before you change anything.
-
-New to floo? Start with https://getfloo.com/agents.md. Use
-`floo docs --json` to find the current docs page for a topic.
-Never print or log connection strings or passwords.
+[From Vercel](https://getfloo.com/docs/migrate/from-vercel) · [From Heroku](https://getfloo.com/docs/migrate/from-heroku)

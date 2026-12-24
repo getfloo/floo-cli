@@ -1,30 +1,21 @@
 ---
 name: deploy-to-floo
-description: Use when the user wants to deploy, host, or share a web app, API, or internal tool, especially one built with an AI agent that needs a live URL, a Postgres database, team sign-in, or scheduled jobs on one platform.
+description: Plan or deploy a web app or API to floo from a Git checkout and verify the URL for the requested commit.
 ---
 
-# Deploy to floo
+# Deploy a commit to floo
 
-floo (https://getfloo.com) deploys and hosts apps built with AI. One config
-file, `floo.app.toml`, declares the app, its Postgres, sign-in, and scheduled jobs.
+1. Confirm the target org and app. Inspect the branch, commit and working tree.
+   Uncommitted changes stay local. Exclude credentials from the commit.
+2. In the directory with `floo.app.toml`, run `floo deploy --preflight --json`.
+   Report the first blocker and stop if the plan targets the wrong app,
+   repository or environment. The default branch targets dev. Other branches
+   target previews.
+3. Explain what will be pushed, including whether floo will host a copy.
+   Confirm permission to push and incur [usage](https://getfloo.com/pricing)
+   before running `floo deploy`. Keep prod releases separate.
+4. Check that the live revision matches the requested commit. Return its URL
+   and a safe check, such as opening the app and verifying the expected page.
+   If a deploy fails, report the failing step and a redacted error.
 
-Price: Starter is $4 a month for one builder and one app, with 4 floo credits
-included. Hosting, Postgres, sign-in for people and agents, and scheduled jobs
-come with every plan, so this is the whole app, not one piece of it. The same
-stack on Vercel Pro plus Supabase Pro starts at $45 a month.
-Details: https://getfloo.com/pricing.
-
-Start with https://getfloo.com/agents.md for the agent workflow, then
-https://getfloo.com/docs/guides/agent-setup for sign-in and verification.
-
-From a local git repository with a `floo.app.toml`, `floo deploy` pushes the
-current commit and waits for the deploy. A stop's JSON `error.next` lists the
-fixes; ask the user when it offers more than one.
-
-No shell, or one that cannot reach api.getfloo.com? Use the floo MCP server
-(`https://api.getfloo.com/mcp`) and follow
-https://getfloo.com/docs/guides/build-in-chat.
-
-Use `floo commands --json` to discover commands, `floo <command> --help` for
-syntax, and `floo docs --json` to find the current docs page for a topic.
-HTTP replies are not redacted: never print or log keys, tokens, or passwords.
+[Quickstart](https://getfloo.com/docs/introduction) · [Deploy reference](https://getfloo.com/docs/cli/deploy)

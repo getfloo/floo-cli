@@ -1,18 +1,28 @@
 ---
 name: floo-postgres
-description: Use when an app needs a Postgres database with its hosting, such as adding DATABASE_URL to a deployed app, pgvector, or a database branch per preview, without a separate database account.
+description: Attach managed Postgres to a floo app, use its injected DATABASE_URL and check the dev database connection without exposing credentials.
 ---
 
-# Postgres on floo
+# Connect a floo app to Postgres
 
-floo (https://getfloo.com) provisions managed Postgres for an app from its
-config. Declare a `[managed.<name>]` section with `type = "postgres"` in
-`floo.app.toml`; the next deploy creates the database and injects the
-connection values.
+Inspect the app's existing database settings and migration history. Reuse a
+configured database when possible. Confirm the target environment and
+[usage](https://getfloo.com/pricing) before provisioning anything.
 
-Read https://getfloo.com/docs/guides/postgres for the current config and
-https://getfloo.com/docs/guides/managed-services for the lifecycle.
+For a new database, propose this addition to `floo.app.toml` if the name
+`default` is free. Preserve any existing managed sections.
 
-New to floo? Start with https://getfloo.com/agents.md. Use
-`floo docs --json` to find the current docs page for a topic.
-Never print or log connection strings or passwords.
+```toml
+[managed.default]
+type = "postgres"
+```
+
+Use the app's existing database driver and read `DATABASE_URL` from the
+runtime environment. Keep TLS enabled. Never print the URL or dump the
+environment. Check the planned change with `floo deploy --preflight --json`.
+
+After an approved dev deploy, run `SELECT 1` through the app's dev connection.
+Expect one row containing `1`. This checks connectivity only. Get separate
+approval for schema changes, data imports or a prod release.
+
+[Postgres](https://getfloo.com/docs/guides/postgres) · [Managed service lifecycle](https://getfloo.com/docs/guides/managed-services)
