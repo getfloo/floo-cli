@@ -1,12 +1,22 @@
 # openai-agents-floo
 
-Run the OpenAI Agents SDK shell and filesystem tools in a floo sandbox. This package targets `openai-agents==0.26.0` and `floo-sandbox==0.2.0`.
+Run the OpenAI Agents SDK shell and filesystem tools in a floo sandbox. Both versions require Python 3.11 or newer and pin `floo-sandbox==0.2.0`.
 
-Install with Python 3.11 or newer.
+## Choose the SDK version
+
+For `openai-agents==0.26.0`, keep the published provider in your environment.
 
 ```sh
 python -m pip install openai-agents-floo==0.1.0
 ```
+
+For `openai-agents==0.30.0`, install provider 0.2.0 from this directory in a fresh environment.
+
+```sh
+python -m pip install .
+```
+
+Finish paused runs on the SDK and provider versions that created them. Cross-version migration of saved Runner state is unverified.
 
 [floo quickstart](https://getfloo.com/docs/guides/openai-agents-sdk)
 
@@ -44,20 +54,23 @@ With `SandboxRunConfig(client=...)`, the runner starts and cleans up the sandbox
 
 Import `openai_agents_floo` in each resume worker. Save the SDK run state in trusted application storage. For a standalone session, use `client.serialize_session_state(session.state)`, then `await client.resume(client.deserialize_session_state(payload))`. Resuming a live sandbox transfers lifecycle ownership to the resumed handle.
 
-Version 0.1.0 records the `floo` backend ID, SDK session UUID, app name, floo sandbox ID, creation options, manifest, and SDK snapshot metadata. Resume with the same app and org. After termination, recovery requires the persisted snapshot. The runner selects its local snapshot directory by default. For a custom directory, pass the same absolute path to `FlooSandboxClient(snapshot_dir=...)` and `LocalSnapshotSpec(base_path=...)`. All resume workers need access to those archives. Direct `client.create()` uses a no-op snapshot by default and can reconnect only while the sandbox exists.
+The provider records the `floo` backend ID, SDK session UUID, app name, floo sandbox ID, creation options, manifest, and SDK snapshot metadata. Resume with the same app and org. After termination, recovery requires the persisted snapshot. The runner selects its local snapshot directory by default. For a custom directory, pass the same absolute path to `FlooSandboxClient(snapshot_dir=...)` and `LocalSnapshotSpec(base_path=...)`. All resume workers need access to those archives. Direct `client.create()` uses a no-op snapshot by default and can reconnect only while the sandbox exists.
 
 Workspace files survive consecutive commands on the same sandbox. A replacement sandbox restores the workspace archive, including file modes. System packages, files outside the workspace, and background processes are outside the archive. Long-running processes require their original guest to remain running. Use a workspace-local dependency directory for dependencies that must survive restore.
 
 ## Verify
 
-From this directory, build the wheel with `python -m build --wheel`, install it into a fresh environment, and run the following with that environment's Python. Set `FLOO_AGENTS_TEST_APP` to an existing app for the two live checks.
+Run the offline tests from this directory with the provider installed.
 
 ```sh
 python -m unittest discover -s tests -v
+```
+
+The following checks allocate short-lived floo sandboxes, use temporary local directories for snapshots and verify final status. Set `FLOO_AGENTS_TEST_APP` to an existing app and configure floo credentials before running them.
+
+```sh
 python tests/live_session.py
 python tests/live_runner.py
 ```
-
-The live checks allocate short-lived floo sandboxes and verify their final status. They use temporary local directories for snapshots.
 
 [OpenAI custom sandbox provider contract](https://openai.github.io/openai-agents-python/sandbox/custom-providers/)
