@@ -2116,10 +2116,12 @@ pub enum SandboxesCommands {
         #[arg(long, value_name = "MIB", conflicts_with = "size")]
         memory: Option<u32>,
 
-        /// Keep its processes while it is idle: its machine pauses, and runs on
-        /// at the next command. It still ends at --timeout.
-        #[arg(long)]
-        persistent: bool,
+        /// What its machine does once unused: sleep (stop, and keep the files; the
+        /// default), pause (keep memory and processes too, and run on at the next
+        /// command) or on (keep running, billed, until the end). It still ends at
+        /// --timeout.
+        #[arg(long, value_parser = ["sleep", "pause", "on"])]
+        idle: Option<String>,
 
         /// Seconds it lives before it ends, up to 86400.
         #[arg(long, default_value_t = 600)]
@@ -3317,7 +3319,7 @@ pub fn run() {
                 size,
                 cpu,
                 memory,
-                persistent,
+                idle,
                 timeout,
                 env,
                 name,
@@ -3333,7 +3335,7 @@ pub fn run() {
                 size: &size,
                 cpu,
                 memory,
-                persistent,
+                idle: idle.as_deref(),
                 timeout,
                 env: &env,
                 name: name.as_deref(),

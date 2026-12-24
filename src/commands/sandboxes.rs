@@ -24,7 +24,7 @@ pub struct CreateArgs<'a> {
     pub size: &'a str,
     pub cpu: Option<u32>,
     pub memory: Option<u32>,
-    pub persistent: bool,
+    pub idle: Option<&'a str>,
     pub timeout: u64,
     pub env: &'a [String],
     pub name: Option<&'a str>,
@@ -68,8 +68,8 @@ pub fn create(args: &CreateArgs) {
     if let Some(memory) = args.memory {
         body["memory"] = serde_json::json!(memory);
     }
-    if args.persistent {
-        body["persistent"] = serde_json::json!(true);
+    if let Some(idle) = args.idle {
+        body["idle"] = serde_json::json!(idle);
     }
     if let Some(preset) = args.preset {
         // Sent only when given: an API from before it refuses the field, even as null.

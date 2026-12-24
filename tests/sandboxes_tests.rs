@@ -267,7 +267,7 @@ fn create_sends_what_was_asked_and_prints_only_the_id_on_stdout() {
 }
 
 #[test]
-fn create_sends_cpu_memory_and_persistent_in_place_of_a_size_and_refuses_both() {
+fn create_sends_cpu_memory_and_idle_in_place_of_a_size_and_refuses_both() {
     let mut server = Server::new();
     let home = setup_config(&server);
     let created = server
@@ -276,7 +276,7 @@ fn create_sends_cpu_memory_and_persistent_in_place_of_a_size_and_refuses_both() 
             let body: serde_json::Value = serde_json::from_slice(request.body().unwrap()).unwrap();
             body["cpu"] == 2
                 && body["memory"] == 2048
-                && body["persistent"] == true
+                && body["idle"] == "pause"
                 && body.get("size").is_none()
         })
         .with_status(201)
@@ -290,7 +290,7 @@ fn create_sends_cpu_memory_and_persistent_in_place_of_a_size_and_refuses_both() 
 
     floo()
         .args(asked)
-        .args(["--memory", "2048", "--persistent"])
+        .args(["--memory", "2048", "--idle", "pause"])
         .env("HOME", home.path())
         .assert()
         .success()
