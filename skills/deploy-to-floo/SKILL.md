@@ -5,17 +5,21 @@ description: Plan or deploy a web app or API to floo from a Git checkout and ver
 
 # Deploy a commit to floo
 
-1. Confirm the target org and app. Inspect the branch, commit and working tree.
-   Uncommitted changes stay local. Exclude credentials from the commit.
-2. In the directory with `floo.app.toml`, run `floo deploy --preflight --json`.
-   Report the first blocker and stop if the plan targets the wrong app,
-   repository or environment. The default branch targets dev. Other branches
-   target previews.
-3. Explain what will be pushed, including whether floo will host a copy.
-   Confirm permission to push and incur [usage](https://getfloo.com/pricing)
-   before running `floo deploy`. Keep prod releases separate.
-4. Check that the live revision matches the requested commit. Return its URL
-   and a safe check, such as opening the app and verifying the expected page.
-   If a deploy fails, report the failing step and a redacted error.
+1. Confirm the org, app, branch and intended commit. Review the working
+   tree. Keep uncommitted changes and credentials out of the deploy.
+2. From the folder with `floo.app.toml`, run `floo deploy --preflight --json`.
+   Stop on a nonzero exit or `success: false`. Even with a valid config,
+   require `data.deploy_plan.ok: true`. If blocked, report
+   `data.deploy_plan.code`. A missing plan also stops the deploy.
+3. Check the source, access mode and environment. For dev, stop if the
+   plan targets a preview. Confirm the push and [usage](https://getfloo.com/pricing)
+   before running `floo deploy --json`. Keep prod releases separate.
+4. For dev, run `floo status --json` in the same checkout. Require
+   `data.live: true` and compare `data.serving.commit_sha` to the intended
+   commit. If they differ, report both revisions. On failure, summarize
+   the first error without credentials.
+5. Verify a known read-only route on the matching revision. Check its
+   status and expected content. If sign-in is required, ask the user to
+   verify the private workflow. Report what remains unverified.
 
 [Quickstart](https://getfloo.com/docs/introduction) · [Deploy reference](https://getfloo.com/docs/cli/deploy)
