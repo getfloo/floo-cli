@@ -38,7 +38,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             [call.args[0].split("/")[-1] for call in request.call_args_list],
             ["app", "create", "session", "direct", "terminate"],
         )
+        self.assertEqual(wire.WIRE_HEADER.lower(), "floo-sandbox-wire")
         for call in request.call_args_list:
-            version = call.args[2]["Floo-Sandbox-Wire"]
+            version = call.args[2][wire.WIRE_HEADER]
             wire.served(version)
             self.assertGreaterEqual(int(version), 2)

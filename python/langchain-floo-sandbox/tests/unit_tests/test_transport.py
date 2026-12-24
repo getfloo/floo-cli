@@ -27,8 +27,9 @@ def test_execute_with_installed_sdk() -> None:
         "session",
         "run",
     ]
+    assert wire.WIRE_HEADER.lower() == "floo-sandbox-wire"
     minimum_wire = 2
     for call in request.call_args_list:
-        version = call.args[2]["Floo-Sandbox-Wire"]
+        version = call.args[2][wire.WIRE_HEADER]
         wire.served(version)
         assert int(version) >= minimum_wire
