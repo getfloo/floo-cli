@@ -443,10 +443,10 @@ wheels = [
 
 [[package]]
 name = "floo-sandbox"
-version = "0.2.0"
+version = "0.5.5"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/23/10/669ce5792b1c76f51c2ab13015b93f5a2a4d8b8a82a41fdd35a3cbdeeb68/floo_sandbox-0.2.0-py3-none-any.whl", hash = "sha256:94723b3968a3980faedfb8f1ddfb30ba1a1c7ac381ff5e541e4a335e8fed264f", size = 78939, upload-time = "2026-11-25T02:40:27.06Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/39/8f840986779d3274845c39612ede02888caa141201d4489886a54f1ecb8d/floo_sandbox-0.5.5-py3-none-any.whl", hash = "sha256:fb06c6b4dd7912a24662c21cfb24ce18bee75150d064e9db1d227b04140fb768", size = 99899, upload-time = "2026-12-22T06:33:54.882Z" },
 ]
 
 [[package]]
@@ -767,7 +767,7 @@ wheels = [
 
 [[package]]
 name = "langchain-floo-sandbox"
-version = "0.0.1"
+version = "0.0.2"
 source = { editable = "." }
 dependencies = [
     { name = "deepagents" },
@@ -788,7 +788,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "deepagents", specifier = ">=0.7.42,<0.8.0" },
-    { name = "floo-sandbox", specifier = ">=0.2.0,<0.3" },
+    { name = "floo-sandbox", specifier = ">=0.5.5,<0.6" },
 ]
 
 [package.metadata.requires-dev]

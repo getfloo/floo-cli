@@ -1,9 +1,10 @@
 # floo sandbox backend for Deep Agents
 
-`FlooSandbox` runs a Deep Agents agent's shell commands and file operations in an existing floo sandbox. Install the package with Python 3.11 or later.
+`FlooSandbox` runs a Deep Agents agent's shell commands and file operations in an existing floo sandbox. Install from this directory with Python 3.11 or later. Version 0.0.2 requires `floo-sandbox>=0.5.5,<0.6`. The older 0.0.1 release caps the SDK below 0.3 and can fail before the first command.
 
 ```sh
-pip install "langchain-floo-sandbox @ git+https://github.com/getfloo/floo-cli.git@langchain-floo-sandbox-v0.0.1#subdirectory=python/langchain-floo-sandbox"
+python -m pip install .
+python -m pip check
 ```
 
 Set `FLOO_API_KEY`. For a personal key, also set `FLOO_ORG_ID` to the org that owns the sandbox.
