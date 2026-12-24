@@ -97,10 +97,10 @@ npx skills add getfloo/floo-cli --list
 npx skills add getfloo/floo-cli --skill deploy-to-floo
 ```
 
-For a first check, ask “Show me the planned deploy target and the first
-blocker. Do not push or create anything.” Once the plan matches your app,
-approve a dev deploy from the default branch and ask for the live commit
-and URL.
+For a first check, ask “Run `floo deploy --preflight --json` in this checkout.
+Show me `data.deploy_plan.ok` and the first blocker. Stop before any write.”
+A signed-out check can exit zero with a valid config and a blocked plan.
+Review the target before authorizing a deploy.
 
 Use [floo-sandbox](skills/floo-sandbox/SKILL.md) for an isolated command
 or [floo-postgres](skills/floo-postgres/SKILL.md) to check a database
