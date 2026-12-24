@@ -2097,15 +2097,29 @@ pub enum SandboxesCommands {
         image_file: Option<String>,
 
         /// An image floo keeps ready, instead of --image-file: audio (the default
-        /// plus ffmpeg, and torch, torchaudio and torchcodec for CPUs) or browser
-        /// (the default plus Playwright and Chromium; needs --size medium, large or xlarge).
-        #[arg(long, value_parser = ["audio", "browser"])]
+        /// plus ffmpeg, and torch, torchaudio and torchcodec for CPUs), browser (the
+        /// default plus Playwright and Chromium) or docker (the default plus Docker: run
+        /// `dockerd` to start it). browser and docker need --size medium or larger.
+        #[arg(long, value_parser = ["audio", "browser", "docker"])]
         preset: Option<String>,
 
         /// small (1 vCPU, 512 MiB), medium (2 vCPUs, 2 GiB), large (4 vCPUs, 4 GiB)
         /// or xlarge (8 vCPUs, 16 GiB; Pro and up).
         #[arg(long, default_value = "small", value_parser = ["small", "medium", "large", "xlarge"])]
         size: String,
+
+        /// vCPUs, instead of --size: it gets the smallest size with these and --memory.
+        #[arg(long, value_name = "VCPUS", conflicts_with = "size")]
+        cpu: Option<u32>,
+
+        /// MiB of memory, instead of --size: it gets the smallest size with it and --cpu.
+        #[arg(long, value_name = "MIB", conflicts_with = "size")]
+        memory: Option<u32>,
+
+        /// Keep its processes while it is idle: its machine pauses, and runs on
+        /// at the next command. It still ends at --timeout.
+        #[arg(long)]
+        persistent: bool,
 
         /// Seconds it lives before it ends, up to 86400.
         #[arg(long, default_value_t = 600)]
@@ -3301,6 +3315,9 @@ pub fn run() {
                 image_file,
                 preset,
                 size,
+                cpu,
+                memory,
+                persistent,
                 timeout,
                 env,
                 name,
@@ -3314,6 +3331,9 @@ pub fn run() {
                 image_file: image_file.as_deref(),
                 preset: preset.as_deref(),
                 size: &size,
+                cpu,
+                memory,
+                persistent,
                 timeout,
                 env: &env,
                 name: name.as_deref(),
