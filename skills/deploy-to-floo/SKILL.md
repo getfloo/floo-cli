@@ -7,9 +7,10 @@ description: Plan or deploy a web app or API to floo from a Git checkout and ver
 
 1. Confirm the org, app, branch and intended commit. Review the working
    tree. Keep uncommitted changes and credentials out of the deploy.
-   If the project has no Floo config, substitute the proposed app name
-   in `floo init my-app --preflight --json`. Show the proposed files and
-   service. Stop for approval before writing or committing anything.
+   If no `floo.app.toml`, `floo.service.toml` or `floo.toml` exists,
+   run `floo init my-app --preflight --json` with the proposed app name.
+   Show the files and service. Stop for approval before writing or
+   committing anything.
    On `CONFIG_EXISTS`, keep the config and locate the app root.
 2. From the folder with `floo.app.toml`, run `floo deploy --preflight --json`.
    Stop on a nonzero exit or `success: false`. Even with a valid config,

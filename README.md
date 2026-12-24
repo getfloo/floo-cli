@@ -1,6 +1,6 @@
-# Floo CLI
+# `floo` CLI
 
-Deploy a Git checkout to [Floo](https://getfloo.com), check which commit is serving and inspect a failed deploy.
+[Deploy a Git checkout](https://getfloo.com/docs/introduction), check which commit is serving and inspect a failed deploy.
 
 ## Install
 
@@ -67,18 +67,19 @@ Both checks work before sign-in and leave your files unchanged.
 
 | Checkout | First command |
 |---|---|
-| No Floo config | `floo init my-app --preflight --json` previews the files and service. Replace `my-app` with your app name. |
+| No project config yet | `floo init my-app --preflight --json` previews the files and service. Replace `my-app` with your app name. |
 | Existing `floo.app.toml` | `floo deploy --preflight --json` checks the config and reports the first deploy blocker. |
 
 For a new config, review the preview before running `floo init my-app` with your chosen name.
 For `CONFIG_EXISTS`, [find the app root](https://getfloo.com/docs/cli/init#behavior)
 and keep the existing config. Review and commit only your intended changes.
 
-After a change, run `floo deploy --preflight --json`. Even an exit code of zero can mean a blocked plan. If the plan reports `NOT_AUTHENTICATED`,
+After a change, run `floo deploy --preflight --json`. Even an exit code of
+zero can mean a blocked plan. If the plan reports `NOT_AUTHENTICATED`,
 run `floo auth login` and repeat the check. Require `data.deploy_plan.ok` to be
 true. Confirm the org, app, branch, access mode and [usage](https://getfloo.com/pricing)
 before running `floo deploy`. It pushes the commit and can create an app.
-With no remote, Floo hosts a private copy of the repository.
+With no remote, `floo deploy` creates a private hosted copy of the repository.
 
 For an existing app, [check the intended dev commit](https://getfloo.com/docs/cli/status)
 before pushing again. A non-default branch can target a preview. Check the plan
@@ -117,9 +118,9 @@ npx skills add getfloo/floo-cli --skill deploy-to-floo
 
 Ask the agent to start with a [read-only check](#quick-start).
 
-> Check this checkout for Floo config. Preview setup if it is new, or
-> show the first deploy blocker if configured. Stop before writing files,
-> signing in or pushing.
+> Check for `floo.app.toml` or other existing config. Preview setup for a
+> new project or show the first blocker for an existing one. Stop before
+> writing files, signing in or pushing.
 
 Use [floo-sandbox](skills/floo-sandbox/SKILL.md) for an isolated command
 or [floo-postgres](skills/floo-postgres/SKILL.md) to check a database
