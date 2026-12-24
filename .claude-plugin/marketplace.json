@@ -5,13 +5,13 @@
     "url": "https://getfloo.com"
   },
   "metadata": {
-    "description": "The floo plugin for Claude Code: deploy and host apps built with AI, with sign-in, Postgres, and scheduled jobs."
+    "description": "Deploy a web app to a floo dev URL, edit a floo-hosted project, or diagnose a failed deploy from its logs."
   },
   "plugins": [
     {
       "name": "floo",
       "source": "./plugin",
-      "description": "Deploy and host apps built with AI. Claude builds the app and floo runs it at a live URL with sign-in, Postgres, scheduled jobs, logs and deploys.",
+      "description": "Deploy a web app to a floo dev URL, edit a floo-hosted project, or diagnose a failed deploy from its logs.",
       "category": "deployment",
       "homepage": "https://getfloo.com"
     }

@@ -1,8 +1,8 @@
 {
   "name": "floo",
   "displayName": "floo",
-  "version": "0.3.4",
-  "description": "Deploy and host apps built with AI. Claude builds the app and floo runs it at a live URL with sign-in, Postgres, scheduled jobs, logs and deploys.",
+  "version": "0.3.5",
+  "description": "Deploy a web app to a floo dev URL, edit a floo-hosted project, or diagnose a failed deploy from its logs.",
   "author": {
     "name": "floo",
     "url": "https://github.com/getfloo"

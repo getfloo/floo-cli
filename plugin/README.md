@@ -1,43 +1,30 @@
 # floo
 
-Deploy and host apps built with AI. Ask Claude for an app in plain words, such as "a page where my team logs customer requests and I see them by week" or "a booking page my customers can use", and Claude creates the app on floo, writes the code, deploys it, and gives you a live link. Keep it private to the people you invite, or open it to the public. It works the same in Claude chat, Cowork and Claude Code.
+Deploy a web app to a dev URL, change a floo-hosted project or inspect a failed deploy. The plugin includes a skill and the hosted floo MCP connector.
 
-## What's included
+## Install in Claude Code
 
-- **The floo connector** (`https://api.getfloo.com/mcp`). Claude can use it to create apps, read and change their code, wait on deploys, read logs, and promote an app to production when you ask.
-- **The floo skill.** It teaches Claude the floo workflow: sign-in, managed Postgres, scheduled jobs, and how to fix a failed deploy from its error message.
+Run each command in Claude Code.
 
-## Get started
+```text
+/plugin marketplace add getfloo/floo-cli
+/plugin install floo@floo
+```
 
-1. Install the plugin from Claude's directory, or in Claude Code run:
+Open `/mcp`, select `floo` and sign in through your browser. Review the account and permissions. The connector requests admin scope within your floo org role. Deploys can use credits.
 
-   ```
-   /plugin install floo --marketplace getfloo/floo-cli
-   ```
+## Try it
 
-   Then connect floo. You sign in to floo once and approve access.
-2. Ask for an app. You don't need a terminal, git or a GitHub account.
+- “List my floo apps and show the latest dev deploy for each. Make no changes.”
+- “In an empty project, plan a private request tracker with team sign-in. Ask before creating anything, then deploy only to dev and give me the URL once the latest commit is live.”
+- “Find the first error in my latest failed floo deploy. Summarize it without changing anything.”
 
-Try:
+If no apps appear, check the connected account and org. If sign-in fails, reconnect from `/mcp`. To disconnect, revoke the matching MCP key in [floo settings](https://app.getfloo.com/settings).
 
-- "Build an app where my team logs customer requests, and show them by week."
-- "Add a status column to my requests app and email me when one is marked urgent."
-- "Why did my last deploy fail? Fix it and deploy again."
+## Data and support
 
-Every change is a normal commit that deploys to your app's dev URL. Production changes only when you say "promote it", and Claude asks you first. Billing changes stay in the floo dashboard.
+The connector sends requests to `https://api.getfloo.com/mcp`. Depending on the operation, Claude can receive app files, deployment details and logs. Changes to a linked GitHub repository go through GitHub. Keep credentials out of prompts and source files.
 
-## Where your data goes
-
-- **floo** (`api.getfloo.com` and `getfloo.com`). The connector and the skill both talk to floo. Your account details, your app's code, settings, logs and database stay on floo until you delete them.
-- **GitHub, only when you choose it.** In Claude Code, `floo deploy --github` and `floo connect owner/repo` keep the app's code in a repo in your own GitHub account.
-
-## Links
-
-- Guide: https://getfloo.com/docs/guides/build-in-chat
-- Connector reference: https://getfloo.com/docs/guides/mcp
-- Privacy: https://getfloo.com/legal/privacy
-- Support: team@getfloo.com
-
-To disconnect, revoke the key named `MCP: <client name>` under API keys at https://app.getfloo.com/settings.
+[Guide](https://getfloo.com/docs/guides/build-in-chat) · [MCP reference](https://getfloo.com/docs/guides/mcp) · [Privacy](https://getfloo.com/legal/privacy) · [Support](mailto:team@getfloo.com)
 
 License: MIT.
