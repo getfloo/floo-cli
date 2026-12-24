@@ -1,20 +1,29 @@
-# floo CLI
+# Floo CLI
 
-The command-line interface for [floo](https://getfloo.com) - manage and observe web apps. Deploys are git-driven: push to `main` and floo builds and deploys it. This CLI handles everything else.
+Deploy a Git checkout to [Floo](https://getfloo.com), check which commit is serving and inspect a failed deploy.
 
 ## Install
 
+On macOS or Linux, install the signed binary and check the installed version.
+
 ```bash
 curl -fsSL https://getfloo.com/install.sh | bash
+FLOO_NO_UPDATE_CHECK=1 floo --version
 ```
 
-Or download a binary directly from [Releases](https://github.com/getfloo/floo-cli/releases).
+Or download the binary for your platform from [Releases](https://github.com/getfloo/floo-cli/releases).
+If `npx getfloo` reports no executable, use the installer above. The
+[`skills` command](#agent-skills) installs instructions separately.
 
 ### Installer options
 
+Choose a [release](https://github.com/getfloo/floo-cli/releases/tag/v2026.12.23)
+with a binary, `.sha256` and `.sig` for your platform. To keep a build pinned,
+set `FLOO_NO_UPDATE_CHECK=1` for every CLI invocation in that job.
+
 ```bash
 # Install a specific release tag
-curl -fsSL https://getfloo.com/install.sh | FLOO_INSTALL_VERSION=v0.1.0 bash
+curl -fsSL https://getfloo.com/install.sh | FLOO_INSTALL_VERSION=v2026.12.23 bash
 
 # Install to a custom directory
 curl -fsSL https://getfloo.com/install.sh | FLOO_INSTALL_DIR="$HOME/.local/bin" bash
@@ -35,14 +44,14 @@ curl -fsSL https://getfloo.com/install.sh | FLOO_INSTALL_DIR="$HOME/.local/bin" 
 ## Updating
 
 ```bash
-# Check for updates and show the installed version
-floo version
+# Show the installed version without updating it
+FLOO_NO_UPDATE_CHECK=1 floo --version
 
 # Update to latest release
 floo update
 
 # Update to a specific release tag
-floo update --version v0.1.0
+floo update --version v2026.12.23
 ```
 
 Updates retain bundled public CAs and also use native certificate trust.
@@ -53,20 +62,29 @@ both the release checksum and signature.
 
 ## Quick start
 
-From a local git repository with a `floo.app.toml` (create one with `floo init <app-name>`):
+From the project root, choose the command that matches your checkout.
+Both checks work before sign-in and leave your files unchanged.
 
-```bash
-floo deploy
-```
+| Checkout | First command |
+|---|---|
+| No Floo config | `floo init my-app --preflight --json` previews the files and service. Replace `my-app` with your app name. |
+| Existing `floo.app.toml` | `floo deploy --preflight --json` checks the config and reports the first deploy blocker. |
 
-floo asks the API where the code deploys from, then creates the app named
-after `[app] name`, pushes the current commit, and waits until the dev URL is
-live. A folder whose remote is on github.com deploys from that repository.
-With no remote, floo keeps a private copy; pass `--github` for a private repo
-in your account instead (made with `gh`). Any branch other than the default
-gets a preview URL. Every stop creates nothing and prints the fix. Commit your
-changes first; `floo deploy --preflight` shows the plan. A hosted app moves to
-your own GitHub repo, history included, with `floo connect owner/repo`.
+For a new config, review the preview before running `floo init my-app` with your chosen name.
+For `CONFIG_EXISTS`, [find the app root](https://getfloo.com/docs/cli/init#behavior)
+and keep the existing config. Review and commit only your intended changes.
+
+After a change, run `floo deploy --preflight --json`. Even an exit code of zero can mean a blocked plan. If the plan reports `NOT_AUTHENTICATED`,
+run `floo auth login` and repeat the check. Require `data.deploy_plan.ok` to be
+true. Confirm the org, app, branch, access mode and [usage](https://getfloo.com/pricing)
+before running `floo deploy`. It pushes the commit and can create an app.
+With no remote, Floo hosts a private copy of the repository.
+
+For an existing app, [check the intended dev commit](https://getfloo.com/docs/cli/status)
+before pushing again. A non-default branch can target a preview. Check the plan
+before assuming the change will reach dev.
+
+[Quickstart](https://getfloo.com/docs/introduction) · [Deploy without GitHub](https://getfloo.com/docs/deploy/without-github)
 
 For the HTTP-only path, read the [agent guide](https://getfloo.com/agents.md).
 
@@ -97,10 +115,11 @@ npx skills add getfloo/floo-cli --list
 npx skills add getfloo/floo-cli --skill deploy-to-floo
 ```
 
-For a first check, ask “Run `floo deploy --preflight --json` in this checkout.
-Show me `data.deploy_plan.ok` and the first blocker. Stop before any write.”
-A signed-out check can exit zero with a valid config and a blocked plan.
-Review the target before authorizing a deploy.
+Ask the agent to start with a [read-only check](#quick-start).
+
+> Check this checkout for Floo config. Preview setup if it is new, or
+> show the first deploy blocker if configured. Stop before writing files,
+> signing in or pushing.
 
 Use [floo-sandbox](skills/floo-sandbox/SKILL.md) for an isolated command
 or [floo-postgres](skills/floo-postgres/SKILL.md) to check a database
