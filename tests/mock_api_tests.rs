@@ -1237,8 +1237,8 @@ fn test_apps_member_role_uses_canonical_membership_endpoint() {
 fn test_apps_show_json() {
     let mut server = Server::new();
     let home = setup_config(&server);
-    let _resolve = mock_resolve_app(&mut server);
-    let _envs = mock_list_envs(&mut server);
+    let resolve = mock_resolve_app(&mut server);
+    let envs = mock_list_envs(&mut server);
 
     floo()
         .args(["--json", "apps", "show", TEST_APP_NAME])
@@ -1247,6 +1247,43 @@ fn test_apps_show_json() {
         .success()
         .stdout(predicate::str::contains(r#""success":true"#))
         .stdout(predicate::str::contains(TEST_APP_ID));
+    resolve[0].assert();
+    envs.assert();
+}
+
+#[test]
+fn test_apps_show_by_id_keeps_the_resolved_app() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let id = "00000000-0000-4000-8000-000000000055";
+    let app = server
+        .mock("GET", format!("/v1/apps/{id}").as_str())
+        .with_header("content-type", "application/json")
+        .with_body(app_json().replace(TEST_APP_ID, id))
+        .create();
+    // The same name may now belong to a different app.
+    let list = server
+        .mock("GET", "/v1/apps")
+        .match_query(Matcher::Any)
+        .with_header("content-type", "application/json")
+        .with_body(format!(r#"{{"apps":[{}]}}"#, app_json()))
+        .expect(0)
+        .create();
+    let envs = server
+        .mock("GET", format!("/v1/apps/{id}/envs").as_str())
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"envs":[],"total":0}"#)
+        .create();
+
+    floo()
+        .args(["--json", "apps", "show", id])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(id));
+    app.assert();
+    list.assert();
+    envs.assert();
 }
 
 #[test]
