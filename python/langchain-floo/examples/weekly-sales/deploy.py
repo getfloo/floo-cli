@@ -20,7 +20,7 @@ async def deploy(app_name):
             "args": {"org_id": org, **arguments},
         })
         if result.status != "success":
-            raise SystemExit(f"{name} failed. Check {app_name} in Floo before retrying.")
+            raise SystemExit(f"{name} failed. Check the dashboard for {app_name} before retrying.")
         return json.loads(result.content[0]["text"])
 
     plan = await call("plan_deploy", body={"app": app_name, "source": "floo", "access_mode": "public"})
