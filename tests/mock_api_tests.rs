@@ -10116,7 +10116,7 @@ fn test_db_import_loads_one_transaction_with_password_in_env_only() {
 
 #[cfg(unix)]
 #[test]
-fn test_db_import_failure_says_nothing_was_imported_and_names_the_line() {
+fn test_db_import_failure_warns_about_sequences_and_names_the_line() {
     let mut server = Server::new();
     let home = setup_config(&server);
     let _resolve = mock_resolve_app(&mut server);
@@ -10144,7 +10144,7 @@ fn test_db_import_failure_says_nothing_was_imported_and_names_the_line() {
         .assert()
         .failure()
         .stdout(predicate::str::contains("DB_IMPORT_FAILED"))
-        .stdout(predicate::str::contains("nothing was imported"))
+        .stdout(predicate::str::contains("Sequences that already existed"))
         .stdout(predicate::str::contains("app.sql:12"))
         .stdout(predicate::str::contains("--data-only"));
 }

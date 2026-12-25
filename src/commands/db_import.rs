@@ -4,9 +4,11 @@
 //! directory dumps) against the environment's `DATABASE_URL`, the same way
 //! `floo db dump` runs `pg_dump`, so it reaches Neon and floo Postgres alike.
 //! The load is one transaction that stops at the first error, so a failed
-//! import changes nothing. After the load every sequence owned by a column is
-//! moved past that column's highest value, so the first insert after an
-//! import never collides with an imported row.
+//! load leaves no rows or tables behind. Postgres never rolls back `setval`
+//! or `nextval`, so sequences that already existed can keep a new value.
+//! After the load every sequence owned by a column is moved past that
+//! column's highest value, so the first insert after an import never collides
+//! with an imported row.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -277,11 +279,11 @@ fn error_detail(stderr: &str) -> String {
         .to_string()
 }
 
-/// Map a failed load to a floo error that says nothing was loaded, with the
-/// fix for the failures a migration meets most.
+/// Map a failed load to a floo error that says what rolled back and what may
+/// not have, with the fix for the failures a migration meets most.
 fn import_failure(tool: &str, detail: &str) -> FlooError {
     let message = format!(
-        "{tool} stopped at an error, so nothing was imported (the import is one transaction). {detail}"
+        "{tool} stopped at an error, so no rows or tables were imported. Sequences that already existed may have changed, because Postgres does not roll them back: check them before you retry or resume writes. {detail}"
     );
     let suggestion = if detail.contains("invalid command \\restrict")
         || detail.contains("unsupported version")
@@ -289,17 +291,18 @@ fn import_failure(tool: &str, detail: &str) -> FlooError {
         Some(format!(
             "Your {tool} is older than the pg_dump that made this file. {PG_DUMP_INSTALL_HINT}"
         ))
+    // Asked before "already exists", which a duplicate key's DETAIL also says.
+    } else if detail.contains("duplicate key") {
+        Some(
+            "The tables already hold some of these rows. Import into an empty database, \
+             or a dump made with `--clean --if-exists` to replace them."
+                .to_string(),
+        )
     } else if detail.contains("already exists") {
         Some(
             "The database already has these tables, likely from your app's migrations. \
              Import a data-only dump (`pg_dump --data-only`), or one made with \
              `--clean --if-exists` to replace them."
-                .to_string(),
-        )
-    } else if detail.contains("duplicate key") {
-        Some(
-            "The tables already hold some of these rows. Import into an empty database, \
-             or a dump made with `--clean --if-exists` to replace them."
                 .to_string(),
         )
     } else {
@@ -663,8 +666,20 @@ mod tests {
             "psql",
             "psql:app.sql:12: ERROR:  relation \"users\" already exists",
         );
-        assert!(e.message.contains("nothing was imported"));
+        assert!(e.message.contains("no rows or tables were imported"));
+        assert!(e.message.contains("Sequences that already existed"));
         assert!(e.suggestion.unwrap().contains("--data-only"));
+    }
+
+    #[test]
+    fn test_import_failure_names_the_fix_for_duplicate_rows() {
+        output::set_json_mode(false);
+        output::set_dry_run_mode(false);
+        let e = import_failure(
+            "psql",
+            "psql:app.sql:3: ERROR:  duplicate key value violates unique constraint \"users_pkey\"\nDETAIL:  Key (id)=(1) already exists.",
+        );
+        assert!(e.suggestion.unwrap().contains("some of these rows"));
     }
 
     #[test]

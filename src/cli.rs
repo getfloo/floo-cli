@@ -1929,8 +1929,10 @@ Restore elsewhere:
     ///
     /// Runs your local `psql` (plain SQL) or `pg_restore` (custom, tar or
     /// directory dumps, PostgreSQL 19 or newer) against the environment's
-    /// `DATABASE_URL`, in one transaction that stops at the first error, so a
-    /// failed import changes nothing. Owner and grant statements are skipped.
+    /// `DATABASE_URL`, in one transaction that stops at the first error. A
+    /// failed load rolls back its rows and tables, but Postgres keeps any
+    /// change it made to a sequence that already existed, so check those
+    /// before you retry. Owner and grant statements are skipped.
     /// Afterwards each sequence is moved past its column's highest value, so
     /// the next insert gets a new id. Reading `DATABASE_URL` needs a
     /// write-scoped key.
