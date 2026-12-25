@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from uuid import uuid4
 
 from langchain_floo import load_floo_tools
 
@@ -14,15 +15,20 @@ async def deploy(app_name):
     tools = {tool.name: tool for tool in await load_floo_tools(tool_names=names)}
 
     async def call(name, **arguments):
-        blocks = await tools[name].ainvoke({"org_id": org, **arguments})
-        return json.loads(blocks[0]["text"])
+        result = await tools[name].ainvoke({
+            "type": "tool_call", "name": name, "id": str(uuid4()),
+            "args": {"org_id": org, **arguments},
+        })
+        if result.status != "success":
+            raise SystemExit(f"{name} failed. Check {app_name} in Floo before retrying.")
+        return json.loads(result.content[0]["text"])
 
     plan = await call("plan_deploy", body={"app": app_name, "source": "floo", "access_mode": "public"})
-    if plan.get("decision") != "create_hosted":
-        raise SystemExit(f"Choose an unused app name. {plan['message']}")
+    if not plan.get("ok") or plan.get("decision") != "create_hosted":
+        raise SystemExit(f"Stopped before creating an app. {plan['message']}")
 
     app = await call("create_app", body={"name": app_name, "access_mode": "public",
-                                         "source": {"kind": "floo", "starter": True}})
+                                         "source": {"kind": "floo", "template": "starter"}})
     app_id = app["id"]
     print(f"Created {app_name} ({app_id})", flush=True)
     tree = await call("list_files", app_id=app_id)
@@ -42,6 +48,9 @@ async def deploy(app_name):
     for _ in range(120):
         status = await call("get_app_status", app_id=app_id, commit=sha)
         if status["live"]:
+            serving = (status.get("serving") or {}).get("commit_sha")
+            if serving != sha:
+                raise SystemExit(f"Expected {sha} on dev. Serving commit: {serving or 'unknown'}.")
             print(next(e["url"] for e in app["envs"] if e["name"] == "dev"))
             return
         if (status.get("deploy") or {}).get("status") in {"failed", "cancelled", "canceled"}:
