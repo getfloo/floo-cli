@@ -24,8 +24,8 @@ description: Connect a floo app to Postgres, check a migration locally and verif
    [local migration example](https://getfloo.com/docs/guides/postgres-for-agents#test-a-drizzle-migration-locally).
    Stop on a permissions error or schema mismatch. Report the failing step
    without changing grants or resetting the database.
-4. Check the service’s `migrate_command`. Floo supplies a direct
-   `DATABASE_URL` during migration. The [runtime connection](https://getfloo.com/docs/guides/hybrid-postgres#the-pooler)
+4. Check the service’s `migrate_command`. The migration uses a direct
+   `DATABASE_URL`. The [runtime connection](https://getfloo.com/docs/guides/hybrid-postgres#the-pooler)
    can be pooled. Run `floo deploy --preflight --json` and require a successful
    exit, `success: true` and `data.deploy_plan.ok: true` before proposing a deploy.
 5. Get separate approval for schema changes, imports, a dev deploy and a
