@@ -673,6 +673,8 @@ mod tests {
 
     #[test]
     fn test_import_failure_names_the_fix_for_duplicate_rows() {
+        output::set_json_mode(false);
+        output::set_dry_run_mode(false);
         let e = import_failure(
             "psql",
             "psql:app.sql:3: ERROR:  duplicate key value violates unique constraint \"users_pkey\"\nDETAIL:  Key (id)=(1) already exists.",
