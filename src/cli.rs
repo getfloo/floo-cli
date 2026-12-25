@@ -1927,6 +1927,8 @@ Restore elsewhere:
 
     /// Load a pg_dump file into the app's managed database.
     ///
+    /// Migrate SQLite data to Postgres and export it with pg_dump first.
+    ///
     /// Runs your local `psql` (plain SQL) or `pg_restore` (custom, tar or
     /// directory dumps, PostgreSQL 19 or newer) against the environment's
     /// `DATABASE_URL`, in one transaction that stops at the first error. A

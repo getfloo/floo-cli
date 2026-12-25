@@ -21,6 +21,8 @@ use crate::output;
 
 /// A custom-format archive starts with these bytes.
 const ARCHIVE_MAGIC: &[u8] = b"PGDMP";
+/// SQLite's 16-byte database header. A file extension alone is ambiguous.
+const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 /// A tar-format archive is a tar file: its first member, `toc.dat`, holds the
 /// archive header, and the tar header carries this magic at byte 257.
 const TAR_MAGIC: &[u8] = b"ustar";
@@ -81,14 +83,23 @@ enum DumpFormat {
     Archive,
 }
 
-fn dump_format(file: &Path) -> io::Result<DumpFormat> {
+fn dump_format(file: &Path) -> Result<DumpFormat, FlooError> {
     if file.is_dir() {
         return Ok(DumpFormat::Archive);
     }
     let mut head = Vec::with_capacity(TAR_MAGIC_AT + TAR_MAGIC.len());
-    std::fs::File::open(file)?
+    std::fs::File::open(file)
+        .map_err(|e| read_failed(file, &e))?
         .take((TAR_MAGIC_AT + TAR_MAGIC.len()) as u64)
-        .read_to_end(&mut head)?;
+        .read_to_end(&mut head)
+        .map_err(|e| read_failed(file, &e))?;
+    if head.starts_with(SQLITE_MAGIC) {
+        return Err(FlooError::with_suggestion(
+            ErrorCode::Other("DB_IMPORT_SQLITE".to_string()),
+            "This file is a SQLite database. Use a PostgreSQL dump.",
+            "Migrate the schema and rows to a local Postgres database, verify them, then use pg_dump to export it.",
+        ));
+    }
     let tar = head.get(TAR_MAGIC_AT..) == Some(TAR_MAGIC);
     Ok(if head.starts_with(ARCHIVE_MAGIC) || tar {
         DumpFormat::Archive
@@ -483,7 +494,7 @@ fn confirm(environment: &str, app_name: &str, file: &Path, yes: bool) {
 pub fn import(app_flag: Option<&str>, environment: &str, file: &Path, yes: bool) {
     use crate::confirm::{RiskMetadata, Tier};
 
-    let format = dump_format(file).unwrap_or_else(|e| exit_with(&read_failed(file, &e)));
+    let format = dump_format(file).unwrap_or_else(|e| exit_with(&e));
     let format_name = match format {
         DumpFormat::Plain => "plain",
         DumpFormat::Archive => "archive",
@@ -627,6 +638,18 @@ mod tests {
             "{body}"
         );
         assert!(body.ends_with("SELECT 1, \"odd'name\";\n\n\n"), "{body}");
+    }
+
+    #[test]
+    fn test_sqlite_header_rejected_even_when_renamed_to_sql() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("renamed.sql");
+        std::fs::write(&path, b"SQLite format 3\0payload").unwrap();
+        let err = dump_format(&path).unwrap_err();
+        assert!(err.message.contains("SQLite database"));
+        let plain = dir.path().join("renamed.sqlite");
+        std::fs::write(&plain, b"SELECT 'SQLite format 3';").unwrap();
+        assert_eq!(dump_format(&plain).unwrap(), DumpFormat::Plain);
     }
 
     #[test]
