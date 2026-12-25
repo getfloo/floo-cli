@@ -45,6 +45,30 @@ pub(crate) const TOPICS: &[Topic] = &[
         path: "introduction",
     },
     Topic {
+        name: "agent-setup",
+        summary: "Set up an agent with the CLI or HTTP API",
+        aliases: NO_ALIASES,
+        path: "guides/agent-setup",
+    },
+    Topic {
+        name: "mcp",
+        summary: "Connect an MCP client and verify access",
+        aliases: NO_ALIASES,
+        path: "guides/mcp",
+    },
+    Topic {
+        name: "skills",
+        summary: "Inspect or install the documentation skill",
+        aliases: NO_ALIASES,
+        path: "cli/skills",
+    },
+    Topic {
+        name: "sandboxes",
+        summary: "Create an Agent Computer, run a command and clean up",
+        aliases: &["sandbox"],
+        path: "cli/sandboxes",
+    },
+    Topic {
         name: "build",
         summary: "Runtime images, Dockerfiles, and build caching",
         aliases: NO_ALIASES,
@@ -346,6 +370,23 @@ mod tests {
         let topic = TOPICS.iter().find(|t| t.name == "github");
         assert!(topic.is_some(), "github must be a discoverable topic");
         assert_eq!(topic.unwrap().path, "cli/github");
+    }
+
+    #[test]
+    fn agent_setup_topics_resolve_to_their_guides() {
+        for (name, path) in [
+            ("agent-setup", "guides/agent-setup"),
+            ("mcp", "guides/mcp"),
+            ("skills", "cli/skills"),
+            ("sandboxes", "cli/sandboxes"),
+        ] {
+            let (topic, alias) = resolve_topic(name).expect("missing agent topic");
+            assert!(!alias);
+            assert_eq!(topic.path, path);
+        }
+        let (topic, alias) = resolve_topic("sandbox").expect("missing sandbox alias");
+        assert!(alias);
+        assert_eq!(topic.name, "sandboxes");
     }
 
     #[test]
