@@ -24,6 +24,21 @@ fn test_help() {
 }
 
 #[test]
+fn db_restore_help_distinguishes_a_copy_from_replacing_later_writes() {
+    floo()
+        .env("FLOO_NO_UPDATE_CHECK", "1")
+        .args(["db", "restore", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("With --new (floo Postgres)"))
+        .stdout(predicate::str::contains(
+            "both floo Postgres and Neon-backed Postgres",
+        ))
+        .stdout(predicate::str::contains("Every later write is replaced"))
+        .stdout(predicate::str::contains("--to 2h --preflight"));
+}
+
+#[test]
 fn printed_skill_matches_installed_entry_point() {
     let skill = include_str!("../plugin/skills/floo/SKILL.md");
     floo()

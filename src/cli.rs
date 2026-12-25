@@ -1972,14 +1972,15 @@ Make the dump on the old host:
     /// printed once. The original keeps taking writes and is not changed. The
     /// copy ends after 7 days, or sooner with `floo db copies delete`.
     ///
-    /// Without --new (Neon-backed Postgres only), every write after that time
-    /// is replaced. Connection strings do not change; open connections drop
-    /// once. The time must be inside the restore window (the last day).
+    /// Without --new, both floo Postgres and Neon-backed Postgres restore in
+    /// place. Every later write is replaced. The connection string stays the
+    /// same and open connections drop. Check the available restore window
+    /// before choosing a time. Use --preflight to check the command locally.
     #[command(after_help = "\
 Examples:
   floo db restore --app my-app --env prod --to 30m --new
   floo db restore --app my-app --env prod --to 2026-11-18T02:00:00Z --new
-  floo db restore --app my-app --env prod --to 2h --yes   (in place)")]
+  floo db restore --app my-app --env prod --to 2h --preflight   (preview in-place restore)")]
     Restore {
         /// App name or ID (reads from config if omitted).
         #[arg(short, long)]
