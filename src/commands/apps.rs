@@ -101,8 +101,7 @@ pub fn list(page: u32, per_page: u32) {
 pub fn status(app_flag: Option<&str>) {
     super::require_auth();
     let client = super::init_client(None);
-    let (_, app_name) = super::resolve_app_from_config(&client, app_flag);
-    let mut app = super::resolve_app_or_exit(&client, &app_name);
+    let mut app = super::resolve_configured_app(&client, app_flag);
     // The app read has no runtime identity; the environment read does.
     app.envs = match client.list_envs(&app.id) {
         Ok(resp) => resp.envs,

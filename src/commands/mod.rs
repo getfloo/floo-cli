@@ -166,10 +166,13 @@ pub(crate) fn resolve_app_from_config(
     client: &FlooClient,
     app_flag: Option<&str>,
 ) -> (String, String) {
-    // Short-circuit: --app flag means we don't need local config
+    let app = resolve_configured_app(client, app_flag);
+    (app.id, app.name)
+}
+
+fn resolve_configured_app(client: &FlooClient, app_flag: Option<&str>) -> App {
     if let Some(app_name) = app_flag {
-        let app = resolve_app_or_exit(client, app_name);
-        return (app.id.clone(), app.name.clone());
+        return resolve_app_or_exit(client, app_name);
     }
 
     let cwd = read_cwd_or_exit();
@@ -180,8 +183,7 @@ pub(crate) fn resolve_app_from_config(
             process::exit(1);
         }
     };
-    let app = resolve_app_or_exit(client, &resolved.app_name);
-    (app.id.clone(), app.name.clone())
+    resolve_app_or_exit(client, &resolved.app_name)
 }
 
 pub(crate) fn load_app_config_for_resolved_app(
