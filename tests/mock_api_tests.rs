@@ -9241,14 +9241,21 @@ mod local_env_contract {
         let _resolve = mock_resolve_app(&mut server);
         let project = project("[services.web.env]\nmanaged = []\nrequired = ['FLOO_TEST_MISSING', 'FLOO_TEST_EMPTY']\n");
         let manifest = project.path().join("floo.app.toml");
-        let mut content = std::fs::read_to_string(&manifest).unwrap();
-        content.push_str("[services.aa]\ntype = 'web'\npath = 'web'\nport = 3001\ndev_command = 'touch spawned'\nmigrate_command = 'touch migrated'\n[services.aa.env]\nrequired = ['PORT']\n");
+        let web = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let aa = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let web_port = web.local_addr().unwrap().port();
+        let aa_port = aa.local_addr().unwrap().port();
+        let mut content = std::fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("port = 3000", &format!("port = {web_port}"));
+        content.push_str(&format!("[services.aa]\ntype = 'web'\npath = 'web'\nport = {aa_port}\ndev_command = 'touch spawned'\nmigrate_command = 'touch migrated'\n[services.aa.env]\nrequired = ['PORT']\n"));
         std::fs::write(manifest, content).unwrap();
         let (create, delete) = session(
             &mut server,
-            serde_json::json!({"services": [{"name": "aa", "port": 3001}, {"name": "web", "port": 3000, "managed": []}]}),
+            serde_json::json!({"services": [{"name": "aa", "port": aa_port}, {"name": "web", "port": web_port, "managed": []}]}),
             serde_json::json!({"aa": {}, "web": {"FLOO_TEST_EMPTY": ""}}),
         );
+        drop((web, aa));
         command(&server, &home, &project)
             .env("FLOO_TEST_EMPTY", "shell-value")
             .args(["dev", "--json"])
