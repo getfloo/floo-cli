@@ -11,7 +11,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "floo" }]
-dependencies = ["openai-agents==0.30.0", "floo-sandbox==0.2.0"]
+dependencies = ["openai-agents==0.30.0", "floo-sandbox==0.5.5"]
 
 [project.urls]
 Documentation = "https://getfloo.com/docs/guides/openai-agents-sdk"

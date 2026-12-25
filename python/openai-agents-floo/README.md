@@ -1,22 +1,15 @@
 # openai-agents-floo
 
-Run the OpenAI Agents SDK shell and filesystem tools in a floo sandbox. Both versions require Python 3.11 or newer and pin `floo-sandbox==0.2.0`.
-
-## Choose the SDK version
-
-For `openai-agents==0.26.0`, keep the published provider in your environment.
-
-```sh
-python -m pip install openai-agents-floo==0.1.0
-```
-
-For `openai-agents==0.30.0`, install provider 0.2.0 from this directory in a fresh environment.
+This checkout pairs `openai-agents-floo==0.2.0` with `openai-agents==0.30.0` and `floo-sandbox==0.5.5`. Install from this directory in a fresh Python 3.11+ environment.
 
 ```sh
 python -m pip install .
+python -m pip check
 ```
 
-Finish paused runs on the SDK and provider versions that created them. Cross-version migration of saved Runner state is unverified.
+## Choose the SDK version
+
+The older provider `0.1.0` pairs `openai-agents==0.26.0` with `floo-sandbox==0.2.0`. That sandbox SDK can fail before the first command because it lacks the required protocol version. Keep that environment separate for saved state. Cross-version migration of saved Runner state is unverified.
 
 [floo quickstart](https://getfloo.com/docs/guides/openai-agents-sdk)
 
