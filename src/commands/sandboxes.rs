@@ -22,6 +22,9 @@ pub struct CreateArgs<'a> {
     pub image_file: Option<&'a str>,
     pub preset: Option<&'a str>,
     pub size: &'a str,
+    pub cpu: Option<u32>,
+    pub memory: Option<u32>,
+    pub idle: Option<&'a str>,
     pub timeout: u64,
     pub env: &'a [String],
     pub name: Option<&'a str>,
@@ -47,7 +50,6 @@ pub fn create(args: &CreateArgs) {
     let mut body = serde_json::json!({
         "app": args.app,
         "image": image,
-        "size": args.size,
         "timeout": args.timeout,
         "env": pairs(args.env, "--env", "PORT=8000"),
         "name": args.name,
@@ -56,6 +58,19 @@ pub fn create(args: &CreateArgs) {
         "outbound_cidr_allowlist": (!args.allow_cidr.is_empty()).then_some(args.allow_cidr),
         "outbound_domain_allowlist": (!args.allow_domain.is_empty()).then_some(args.allow_domain),
     });
+    if args.cpu.is_none() && args.memory.is_none() {
+        body["size"] = serde_json::json!(args.size);
+    }
+    // These too are sent only when given: an API from before them refuses the fields.
+    if let Some(cpu) = args.cpu {
+        body["cpu"] = serde_json::json!(cpu);
+    }
+    if let Some(memory) = args.memory {
+        body["memory"] = serde_json::json!(memory);
+    }
+    if let Some(idle) = args.idle {
+        body["idle"] = serde_json::json!(idle);
+    }
     if let Some(preset) = args.preset {
         // Sent only when given: an API from before it refuses the field, even as null.
         body["preset"] = serde_json::json!(preset);

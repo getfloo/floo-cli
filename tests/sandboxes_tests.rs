@@ -267,6 +267,44 @@ fn create_sends_what_was_asked_and_prints_only_the_id_on_stdout() {
 }
 
 #[test]
+fn create_sends_cpu_memory_and_idle_in_place_of_a_size_and_refuses_both() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let created = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .match_request(|request| {
+            let body: serde_json::Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+            body["cpu"] == 2
+                && body["memory"] == 2048
+                && body["idle"] == "pause"
+                && body.get("size").is_none()
+        })
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_body(format!(
+            r#"{{"id":"{SANDBOX}","app_id":"00000000-0000-0000-0000-000000000001","app_name":"agents"}}"#
+        ))
+        .expect(1)
+        .create();
+    let asked = ["sandboxes", "create", "--app", "agents", "--cpu", "2"];
+
+    floo()
+        .args(asked)
+        .args(["--memory", "2048", "--idle", "pause"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(format!("{SANDBOX}\n"));
+    floo()
+        .args(asked)
+        .args(["--size", "medium"])
+        .env("HOME", home.path())
+        .assert()
+        .failure();
+    created.assert();
+}
+
+#[test]
 fn create_sends_the_network_it_may_reach_and_refuses_block_beside_an_allowlist() {
     let mut server = Server::new();
     let home = setup_config(&server);
