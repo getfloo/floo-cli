@@ -18,7 +18,7 @@ use crate::output;
 
 use super::sandboxes::{call, RESTARTING, RESTART_PAUSE, RESTART_WAIT};
 
-/// How long a read is made again while this computer cannot reach floo.
+/// How long a read, or a close, is made again while this computer cannot reach floo.
 const OFFLINE_WAIT: Duration = Duration::from_secs(60);
 /// The least time between two reads. An org has 1,200 API calls a minute, and a program that
 /// prints without end must leave room for what is typed.
@@ -80,8 +80,9 @@ pub fn shell(sandbox_id: &str, command: &[String], workdir: Option<&str>, timeou
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    // The read below ends with it.
-                    let _ = sender.close_terminal(&sent_to);
+                    // The read below ends with it. An open terminal is billed, and closing
+                    // one twice harms nothing.
+                    let _ = again(OFFLINE_WAIT, || sender.close_terminal(&sent_to));
                     return;
                 }
             }
@@ -110,7 +111,7 @@ pub fn shell(sandbox_id: &str, command: &[String], workdir: Option<&str>, timeou
         Ok(code) => process::exit(code),
         Err(e) => {
             // An open terminal keeps its machine attached, and billed.
-            let _ = client.close_terminal(&path);
+            let _ = again(Duration::ZERO, || client.close_terminal(&path));
             output::error(&e.message, &ErrorCode::from_api(&e.code), None);
             process::exit(1);
         }
@@ -130,7 +131,7 @@ fn show(answer: &Value) -> Option<i32> {
 }
 
 /// Make a call again while floo says it was not made, and for `offline` while it could not be
-/// reached: only a read may ask for that, since what was typed may have got there.
+/// reached: what was typed asks for none, since it may have got there.
 fn again<T>(
     offline: Duration,
     request: impl Fn() -> Result<T, FlooApiError>,
