@@ -40,6 +40,7 @@ pub mod rollbacks;
 pub mod run;
 pub mod runners;
 
+pub mod sandbox_shell;
 pub mod sandboxes;
 pub mod services;
 pub mod ship;

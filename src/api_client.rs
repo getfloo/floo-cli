@@ -1620,6 +1620,44 @@ impl FlooClient {
         self.handle_response_value(resp)
     }
 
+    /// Open a terminal in a sandbox, which may have to attach a machine first.
+    pub fn open_sandbox_terminal(&self, id: &str, body: &Value) -> Result<Value, FlooApiError> {
+        let path = format!("/v1/orgs/sandboxes/{id}/terminals");
+        let req = self.client.post(self.url(&path)).json(body);
+        let resp = self.send_waiting(req, Duration::from_secs(120))?;
+        self.handle_response_value(resp)
+    }
+
+    /// Read what the terminal at `path` printed after the last read's `after`.
+    pub fn read_terminal(&self, path: &str, after: u64) -> Result<Value, FlooApiError> {
+        // The API waits up to 20 s for something to be printed.
+        let req = self.client.get(self.url(&format!("{path}/output")));
+        let req = req.query(&[("after", after)]);
+        let resp = self.send_waiting(req, Duration::from_secs(60))?;
+        self.handle_response_value(resp)
+    }
+
+    pub fn type_in_terminal(&self, path: &str, input: &Value) -> Result<(), FlooApiError> {
+        self.done(self.post_json(&format!("{path}/input"), input)?)
+    }
+
+    pub fn resize_terminal(&self, path: &str, size: (u16, u16)) -> Result<(), FlooApiError> {
+        let body = serde_json::json!({ "rows": size.0, "columns": size.1 });
+        self.done(self.put_json(&format!("{path}/size"), &body)?)
+    }
+
+    pub fn close_terminal(&self, path: &str) -> Result<(), FlooApiError> {
+        self.done(self.post_json(&format!("{path}/close"), &serde_json::json!({}))?)
+    }
+
+    /// Take an answer that says nothing but that the call worked.
+    fn done(&self, resp: reqwest::blocking::Response) -> Result<(), FlooApiError> {
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        Err(self.handle_error(resp))
+    }
+
     pub fn list_sandbox_files(&self, sandbox_id: &str, path: &str) -> Result<Value, FlooApiError> {
         let url = format!("/v1/orgs/sandboxes/{sandbox_id}/files");
         let resp = self.get_with_query(&url, &[("path", path)])?;
@@ -1664,11 +1702,7 @@ impl FlooClient {
 
     pub fn terminate_sandbox(&self, sandbox_id: &str) -> Result<(), FlooApiError> {
         let path = format!("/v1/orgs/sandboxes/{sandbox_id}/terminate");
-        let resp = self.post_json(&path, &serde_json::json!({}))?;
-        if !resp.status().is_success() {
-            self.handle_response_value(resp)?;
-        }
-        Ok(())
+        self.done(self.post_json(&path, &serde_json::json!({}))?)
     }
 
     // --- Agent events ---
