@@ -84,6 +84,10 @@ const SECRET_FIELD_NAMES: &[&str] = &[
     "encrypted_value",
 ];
 
+/// Lower-case JSON field names of a map whose every string is a secret,
+/// whatever its own key is: a sandbox's private ports, each with its token.
+const SECRET_MAP_NAMES: &[&str] = &["access_tokens"];
+
 /// Substring tokens that mark an env-var-style key (UPPER_SNAKE_CASE) as
 /// secret-bearing. Uppercase, matched case-sensitively after the key has
 /// been confirmed as env-var-shaped.
@@ -238,6 +242,14 @@ fn walk_object(map: &mut Map<String, Value>, reveal: bool) -> bool {
                 }
             }
             Value::Object(inner) => {
+                if SECRET_MAP_NAMES.contains(&key.to_ascii_lowercase().as_str()) {
+                    for held in inner.values_mut().filter(|held| held.is_string()) {
+                        found = true;
+                        if !reveal {
+                            *held = Value::String(REDACTED_PLACEHOLDER.into());
+                        }
+                    }
+                }
                 if walk_object(inner, reveal) {
                     found = true;
                 }
@@ -654,6 +666,25 @@ mod snapshots {
             .unwrap_or_else(|poison| poison.into_inner());
         set_reveal_secrets(true);
         guard
+    }
+
+    /// `floo sandboxes create --private-port --json`: the tokens are opaque,
+    /// and each one's key is only its port.
+    #[test]
+    fn private_port_tokens_redacted() {
+        let _g = lock_default_redact();
+        let out = through_print_json(json!({
+            "success": true,
+            "data": {
+                "id": "sb-1",
+                "urls": {"8000": "https://a-private.example"},
+                "access_tokens": {"8000": "supersecretvaluethatshouldnotleak"},
+            }
+        }));
+        assert!(collect_leaks(&out).is_empty());
+        assert_eq!(out["data"]["access_tokens"]["8000"], REDACTED_PLACEHOLDER);
+        assert_eq!(out["data"]["urls"]["8000"], "https://a-private.example");
+        assert_eq!(out[CONTAINS_SECRETS_KEY], true);
     }
 
     /// `floo dev --json` start payload — the highest-impact leak in

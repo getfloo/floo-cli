@@ -345,6 +345,67 @@ fn create_sends_the_network_it_may_reach_and_refuses_block_beside_an_allowlist()
 }
 
 #[test]
+fn network_replaces_what_a_sandbox_may_reach_and_needs_to_be_told_what() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let path = format!("/v1/orgs/sandboxes/{SANDBOX}/network");
+    let mut asked = |block: bool, domains: &str| {
+        server
+            .mock("PUT", path.as_str())
+            .match_body(Matcher::JsonString(format!(
+                r#"{{"block_network":{block},"outbound_cidr_allowlist":null,"outbound_domain_allowlist":{domains}}}"#
+            )))
+            .with_status(204)
+            .create()
+    };
+    let named = asked(false, r#"["pypi.org"]"#);
+    let blocked = asked(true, "null");
+    let opened = asked(false, "null");
+    let run = |flags: &[&str]| {
+        floo()
+            .args(["sandboxes", "network", SANDBOX])
+            .args(flags)
+            .env("HOME", home.path())
+            .assert()
+    };
+
+    run(&["--allow-domain", "pypi.org"]).success();
+    run(&["--block-network"]).success();
+    run(&["--open"]).success();
+    run(&[]).failure(); // never the internet by a flag left out
+    run(&["--open", "--block-network"]).failure();
+
+    for mock in [named, blocked, opened] {
+        mock.assert();
+    }
+}
+
+#[test]
+fn create_prints_a_private_ports_link_with_its_token() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let created = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .match_body(Matcher::PartialJsonString(r#"{"private_ports":[8000]}"#.to_string()))
+        .with_status(201)
+        .with_body(format!(
+            r#"{{"id":"{SANDBOX}","urls":{{"8000":"https://a-private.example"}},"access_tokens":{{"8000":"key"}}}}"#
+        ))
+        .create();
+
+    floo()
+        .args(["sandboxes", "create", "--private-port", "8000"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(format!("{SANDBOX}\n"))
+        .stderr(predicate::str::contains(
+            "https://a-private.example/?floo_token=key",
+        ));
+    created.assert();
+}
+
+#[test]
 fn create_refuses_a_keep_warm_past_a_day_before_asking_the_api() {
     let mut server = Server::new();
     let home = setup_config(&server);

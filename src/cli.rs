@@ -2151,6 +2151,12 @@ pub struct CreateSandboxArgs {
     #[arg(long = "port", value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
     pub ports: Vec<u16>,
 
+    /// A port to serve on an HTTPS URL that asks for a token. A link that
+    /// carries it is printed: whoever has the link can open it. With --json,
+    /// add --reveal-secrets to see the token. Repeatable.
+    #[arg(long = "private-port", value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
+    pub private_ports: Vec<u16>,
+
     /// A volume to mount, as NAME:/path. Made if the org has none by that name.
     /// Its files outlive the sandbox. Repeatable.
     #[arg(long = "volume", value_name = "NAME:/PATH")]
@@ -2170,6 +2176,13 @@ pub struct CreateSandboxArgs {
     #[arg(long = "tag", value_name = "NAME=VALUE")]
     pub tags: Vec<String>,
 
+    #[command(flatten)]
+    pub network: SandboxNetworkArgs,
+}
+
+/// What a sandbox may reach: with none of these, the public internet.
+#[derive(clap::Args)]
+pub struct SandboxNetworkArgs {
     /// Reach no network at all. Not with --allow-cidr or --allow-domain.
     #[arg(long, conflicts_with_all = ["allow_cidr", "allow_domain"])]
     pub block_network: bool,
@@ -2295,6 +2308,24 @@ pub enum SandboxesCommands {
         /// Remove every tag.
         #[arg(long, conflicts_with = "tags")]
         clear: bool,
+    },
+
+    /// Change what a sandbox may reach while it runs.
+    ///
+    /// The flags replace all it was given before. What it has open to a host no
+    /// longer allowed is cut. A paused sandbox stays paused.
+    #[command(group = clap::ArgGroup::new("reach").required(true).multiple(true)
+        .args(["open", "block_network", "allow_cidr", "allow_domain"]))]
+    Network {
+        /// The sandbox's ID, from `floo sandboxes create` or `list`.
+        sandbox_id: String,
+
+        /// Reach the public internet, as a sandbox does by default.
+        #[arg(long, conflicts_with_all = ["block_network", "allow_cidr", "allow_domain"])]
+        open: bool,
+
+        #[command(flatten)]
+        network: SandboxNetworkArgs,
     },
 
     /// End a sandbox now: its commands stop and its files are deleted.
@@ -3398,6 +3429,11 @@ pub fn run() {
                 tags,
                 clear,
             } => commands::sandboxes::tag(&sandbox_id, &tags, clear),
+            SandboxesCommands::Network {
+                sandbox_id,
+                open: _, // what the others say when none is given
+                network,
+            } => commands::sandboxes::network(&sandbox_id, &network),
             SandboxesCommands::Terminate {
                 sandbox_id,
                 confirmed,
