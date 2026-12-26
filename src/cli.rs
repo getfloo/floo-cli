@@ -2152,7 +2152,8 @@ pub struct CreateSandboxArgs {
     pub ports: Vec<u16>,
 
     /// A port to serve on an HTTPS URL that asks for a token. A link that
-    /// carries it is printed: whoever has the link can open it. Repeatable.
+    /// carries it is printed: whoever has the link can open it. With --json,
+    /// add --reveal-secrets to see the token. Repeatable.
     #[arg(long = "private-port", value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
     pub private_ports: Vec<u16>,
 
