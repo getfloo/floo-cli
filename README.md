@@ -1,6 +1,11 @@
-# floo CLI
+# [floo](https://getfloo.com) CLI
 
-The command-line interface for [floo](https://getfloo.com) - manage and observe web apps. Deploys are git-driven: push to `main` and floo builds and deploys it. This CLI handles everything else.
+| Product | First step |
+| --- | --- |
+| [Agent Computers (AI sandboxes)](https://getfloo.com/docs/guides/sandboxes) | [Replay a command locally](https://getfloo.com/docs/guides/troubleshooting#test-the-first-command-locally) without a key. Use `floo sandboxes create --help` to check the options for a hosted sandbox. |
+| [Managed Postgres](https://getfloo.com/docs/guides/postgres-for-agents) | Add `type = "postgres"` under `[managed.default]` in `floo.app.toml`. Deploy to give your app `DATABASE_URL`. |
+| [App hosting](https://getfloo.com/docs/cli/deploy) | From a configured checkout, run `floo deploy --preflight --json` to check the dev target before deploying a web service, API or worker. |
+| [Managed GitHub Actions runners](https://getfloo.com/docs/guides/github-actions-runners) | On Pro or higher, run `floo runners list --json` to see connected GitHub accounts and Linux labels. Confirm repository access before changing one job’s `runs-on`. |
 
 ## Install
 
