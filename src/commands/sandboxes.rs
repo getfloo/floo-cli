@@ -12,32 +12,14 @@ use base64::Engine;
 use serde_json::Value;
 
 use crate::api_client::FlooClient;
+use crate::cli::CreateSandboxArgs;
 use crate::confirm::{confirm_tier3, ConfirmOutcome, RiskMetadata, Tier};
 use crate::errors::{ErrorCode, FlooApiError};
 use crate::output;
 
-/// What `floo sandboxes create` asks for.
-pub struct CreateArgs<'a> {
-    pub app: &'a str,
-    pub image_file: Option<&'a str>,
-    pub preset: Option<&'a str>,
-    pub size: &'a str,
-    pub cpu: Option<u32>,
-    pub memory: Option<u32>,
-    pub idle: Option<&'a str>,
-    pub timeout: u64,
-    pub env: &'a [String],
-    pub name: Option<&'a str>,
-    pub keep_warm: Option<f64>,
-    pub tags: &'a [String],
-    pub block_network: bool,
-    pub allow_cidr: &'a [String],
-    pub allow_domain: &'a [String],
-}
-
 /// Create a sandbox and print its ID: on stdout alone, so scripts can take it.
-pub fn create(args: &CreateArgs) {
-    let image = args.image_file.map(|file| {
+pub fn create(args: &CreateSandboxArgs) {
+    let image = args.image_file.as_ref().map(|file| {
         std::fs::read_to_string(file).unwrap_or_else(|e| {
             output::error(
                 &format!("Could not read the Dockerfile '{file}': {e}"),
@@ -48,36 +30,50 @@ pub fn create(args: &CreateArgs) {
         })
     });
     let mut body = serde_json::json!({
-        "app": args.app,
         "image": image,
         "timeout": args.timeout,
-        "env": pairs(args.env, "--env", "PORT=8000"),
+        "env": pairs(&args.env, "--env", "PORT=8000"),
         "name": args.name,
-        "tags": pairs(args.tags, "--tag", "task=build"),
+        "tags": pairs(&args.tags, "--tag", "task=build"),
         "block_network": args.block_network,
-        "outbound_cidr_allowlist": (!args.allow_cidr.is_empty()).then_some(args.allow_cidr),
-        "outbound_domain_allowlist": (!args.allow_domain.is_empty()).then_some(args.allow_domain),
+        "outbound_cidr_allowlist": (!args.allow_cidr.is_empty()).then_some(&args.allow_cidr),
+        "outbound_domain_allowlist": (!args.allow_domain.is_empty()).then_some(&args.allow_domain),
     });
-    if args.cpu.is_none() && args.memory.is_none() {
-        body["size"] = serde_json::json!(args.size);
-    }
     // These too are sent only when given: an API from before them refuses the fields.
+    if let Some(app) = &args.app {
+        body["app"] = serde_json::json!(app);
+    }
+    if let Some(size) = &args.size {
+        body["size"] = serde_json::json!(size);
+    }
     if let Some(cpu) = args.cpu {
         body["cpu"] = serde_json::json!(cpu);
     }
     if let Some(memory) = args.memory {
         body["memory"] = serde_json::json!(memory);
     }
-    if let Some(idle) = args.idle {
+    if let Some(idle) = &args.idle {
         body["idle"] = serde_json::json!(idle);
     }
-    if let Some(preset) = args.preset {
+    if let Some(preset) = &args.preset {
         // Sent only when given: an API from before it refuses the field, even as null.
         body["preset"] = serde_json::json!(preset);
     }
     if let Some(seconds) = args.keep_warm {
         // Sent only when given: an API from before it refuses the field, even as null.
         body["keep_warm"] = serde_json::json!(seconds);
+    }
+    if !args.secrets.is_empty() {
+        body["secrets"] = serde_json::json!(args.secrets);
+    }
+    if let Some(env) = &args.secrets_env {
+        body["secrets_env"] = serde_json::json!(env);
+    }
+    if !args.ports.is_empty() {
+        body["ports"] = serde_json::json!(args.ports);
+    }
+    if !args.volumes.is_empty() {
+        body["volumes"] = mounts(&args.volumes);
     }
     if !output::is_json_mode() {
         output::info(
@@ -90,7 +86,33 @@ pub fn create(args: &CreateArgs) {
         output::success("Created the sandbox.", Some(created));
         return;
     }
+    let urls = created.get("urls").and_then(Value::as_object);
+    for (port, url) in urls.into_iter().flatten() {
+        let url = url.as_str().unwrap_or("-");
+        output::info(&format!("Port {port} is served at {url}"), None);
+    }
     output::raw_value(&field(&created, "id"));
+}
+
+/// `NAME:/path` volumes as the API takes them, each name by its path, or exit.
+fn mounts(given: &[String]) -> Value {
+    let mut map = serde_json::Map::new();
+    for volume in given {
+        match volume.split_once(':') {
+            Some((name, path)) if !name.is_empty() && path.starts_with('/') => {
+                map.insert(path.to_string(), Value::String(name.to_string()));
+            }
+            _ => {
+                output::error(
+                    &format!("--volume is written NAME:/path, not '{volume}'."),
+                    &ErrorCode::InvalidFormat,
+                    Some("For example: --volume models:/data"),
+                );
+                process::exit(1);
+            }
+        }
+    }
+    Value::Object(map)
 }
 
 /// Run a command in a sandbox and wait for it. Its stdout and stderr are printed
@@ -332,7 +354,7 @@ pub fn list(app: Option<&str>, tags: &[String]) {
         .unwrap_or_default();
     if sandboxes.is_empty() {
         output::info(
-            "No running sandboxes. Start one with `floo sandboxes create --app NAME`.",
+            "No running sandboxes. Start one with `floo sandboxes create`.",
             None,
         );
         return;
@@ -462,14 +484,14 @@ pub fn terminate(sandbox_id: &str, confirmed: bool) {
 
 /// What floo answers while the sandbox's host restarts for a release: the call was
 /// not made, so making it again is safe, as the SDKs do.
-const RESTARTING: &str = "SANDBOX_HOST_RESTARTING";
+pub(super) const RESTARTING: &str = "SANDBOX_HOST_RESTARTING";
 /// How long a call is made again while its host restarts, as long as the SDKs wait.
-const RESTART_WAIT: Duration = Duration::from_secs(300);
-const RESTART_PAUSE: Duration = Duration::from_secs(1);
+pub(super) const RESTART_WAIT: Duration = Duration::from_secs(300);
+pub(super) const RESTART_PAUSE: Duration = Duration::from_secs(1);
 
 /// Run one call, exiting with the API's error on failure. A call floo did not make
 /// because the host restarts is made again until `RESTART_WAIT` has passed.
-fn call(request: impl Fn(&FlooClient) -> Result<Value, FlooApiError>) -> Value {
+pub(super) fn call(request: impl Fn(&FlooClient) -> Result<Value, FlooApiError>) -> Value {
     super::require_auth();
     let client = super::init_client(None);
     let until = Instant::now() + RESTART_WAIT;

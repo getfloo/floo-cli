@@ -2084,85 +2084,134 @@ pub enum DbCopiesCommands {
     },
 }
 
+/// What `floo sandboxes create` asks for.
+#[derive(Args)]
+pub struct CreateSandboxArgs {
+    /// The app it belongs to, by name. Made if the org has none by that name.
+    /// Default: the org's own app for sandboxes.
+    #[arg(short, long)]
+    pub app: Option<String>,
+
+    /// A Dockerfile to build its image from. Default: Debian with Python
+    /// 3.13, pip, uv, a compiler, git, matplotlib, numpy, pandas, soundfile
+    /// and soxr.
+    #[arg(long, value_name = "FILE", conflicts_with = "preset")]
+    pub image_file: Option<String>,
+
+    /// An image floo keeps ready, instead of --image-file: audio (the default
+    /// plus ffmpeg, and torch, torchaudio and torchcodec for CPUs), browser (the
+    /// default plus Playwright and Chromium), coding-agent (the default plus Claude
+    /// Code, Codex and Node) or docker (the default plus Docker: run `dockerd` to
+    /// start it). All but audio need --size medium or larger, and get medium
+    /// when no size is given.
+    #[arg(long, value_parser = ["audio", "browser", "coding-agent", "docker"])]
+    pub preset: Option<String>,
+
+    /// small (1 vCPU, 512 MiB), medium (2 vCPUs, 2 GiB), large (4 vCPUs, 4 GiB)
+    /// or xlarge (8 vCPUs, 16 GiB; Pro and up).
+    /// Default: small.
+    #[arg(long, value_parser = ["small", "medium", "large", "xlarge"])]
+    pub size: Option<String>,
+
+    /// vCPUs, instead of --size: it gets the smallest size with these and --memory.
+    #[arg(long, value_name = "VCPUS", conflicts_with = "size")]
+    pub cpu: Option<u32>,
+
+    /// MiB of memory, instead of --size: it gets the smallest size with it and --cpu.
+    #[arg(long, value_name = "MIB", conflicts_with = "size")]
+    pub memory: Option<u32>,
+
+    /// What its machine does once unused: sleep (stop, and keep the files; the
+    /// default), pause (keep memory and processes too, and run on at the next
+    /// command) or on (keep running, billed, until the end). It still ends at
+    /// --timeout.
+    #[arg(long, value_parser = ["sleep", "pause", "on"])]
+    pub idle: Option<String>,
+
+    /// Seconds it lives before it ends, up to 86400.
+    #[arg(long, default_value_t = 600)]
+    pub timeout: u64,
+
+    /// A variable every command in it runs with, as NAME=VALUE. Repeatable.
+    #[arg(long = "env", value_name = "NAME=VALUE")]
+    pub env: Vec<String>,
+
+    /// A secret floo keeps for the app, by name: each command gets a stand-in for
+    /// it, and floo puts the real value in on its way to the hosts it allows.
+    /// Repeatable.
+    #[arg(long = "secret", value_name = "NAME")]
+    pub secrets: Vec<String>,
+
+    /// The app's environment --secret reads from. Default: dev.
+    #[arg(long, value_name = "ENV", requires = "secrets")]
+    pub secrets_env: Option<String>,
+
+    /// A port to serve on a public HTTPS URL, which is printed. Repeatable, up
+    /// to 8.
+    #[arg(long = "port", value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
+    pub ports: Vec<u16>,
+
+    /// A volume to mount, as NAME:/path. Made if the org has none by that name.
+    /// Its files outlive the sandbox. Repeatable.
+    #[arg(long = "volume", value_name = "NAME:/PATH")]
+    pub volumes: Vec<String>,
+
+    /// A name unique among the app's running sandboxes.
+    #[arg(long)]
+    pub name: Option<String>,
+
+    /// Seconds its machine stays attached after the last command, 0 to 86400,
+    /// so the next command skips a boot. They bill as a running machine.
+    /// Default: floo's, 5.
+    #[arg(long, value_name = "SECONDS", value_parser = keep_warm_seconds)]
+    pub keep_warm: Option<f64>,
+
+    /// A tag to list it by, as name=value. Repeatable.
+    #[arg(long = "tag", value_name = "NAME=VALUE")]
+    pub tags: Vec<String>,
+
+    /// Reach no network at all. Not with --allow-cidr or --allow-domain.
+    #[arg(long, conflicts_with_all = ["allow_cidr", "allow_domain"])]
+    pub block_network: bool,
+
+    /// Reach only these IP ranges (and any --allow-domain), as a CIDR such
+    /// as 203.0.113.0/24. Repeatable.
+    #[arg(long = "allow-cidr", value_name = "CIDR")]
+    pub allow_cidr: Vec<String>,
+
+    /// Reach only these hosts (and any --allow-cidr): example.com,
+    /// *.example.com for it and every name under it, or *. Repeatable.
+    #[arg(long = "allow-domain", value_name = "DOMAIN")]
+    pub allow_domain: Vec<String>,
+}
+
 #[derive(Subcommand)]
 pub enum SandboxesCommands {
     /// Create a sandbox and print its ID.
     ///
     /// It is only files until a command runs: a machine attaches for each
     /// command and lets go soon after, so an idle sandbox bills no compute.
-    Create {
-        /// The app it belongs to, by name. Made if the org has none by that name.
+    Create(Box<CreateSandboxArgs>),
+
+    /// Open a terminal in a sandbox. Ends with `exit` or Ctrl-D.
+    ///
+    /// It opens a login shell, or the command after `--`, such as `claude`. Its
+    /// machine stays attached, and billed, until the terminal ends.
+    Shell {
+        /// The sandbox's ID, from `floo sandboxes create` or `list`.
+        sandbox_id: String,
+
+        /// The directory it opens in.
         #[arg(short, long)]
-        app: String,
+        workdir: Option<String>,
 
-        /// A Dockerfile to build its image from. Default: Debian with Python
-        /// 3.13, pip, uv, a compiler, git, matplotlib, numpy, pandas, soundfile
-        /// and soxr.
-        #[arg(long, value_name = "FILE", conflicts_with = "preset")]
-        image_file: Option<String>,
-
-        /// An image floo keeps ready, instead of --image-file: audio (the default
-        /// plus ffmpeg, and torch, torchaudio and torchcodec for CPUs), browser (the
-        /// default plus Playwright and Chromium) or docker (the default plus Docker: run
-        /// `dockerd` to start it). browser and docker need --size medium or larger.
-        #[arg(long, value_parser = ["audio", "browser", "docker"])]
-        preset: Option<String>,
-
-        /// small (1 vCPU, 512 MiB), medium (2 vCPUs, 2 GiB), large (4 vCPUs, 4 GiB)
-        /// or xlarge (8 vCPUs, 16 GiB; Pro and up).
-        #[arg(long, default_value = "small", value_parser = ["small", "medium", "large", "xlarge"])]
-        size: String,
-
-        /// vCPUs, instead of --size: it gets the smallest size with these and --memory.
-        #[arg(long, value_name = "VCPUS", conflicts_with = "size")]
-        cpu: Option<u32>,
-
-        /// MiB of memory, instead of --size: it gets the smallest size with it and --cpu.
-        #[arg(long, value_name = "MIB", conflicts_with = "size")]
-        memory: Option<u32>,
-
-        /// What its machine does once unused: sleep (stop, and keep the files; the
-        /// default), pause (keep memory and processes too, and run on at the next
-        /// command) or on (keep running, billed, until the end). It still ends at
-        /// --timeout.
-        #[arg(long, value_parser = ["sleep", "pause", "on"])]
-        idle: Option<String>,
-
-        /// Seconds it lives before it ends, up to 86400.
-        #[arg(long, default_value_t = 600)]
+        /// Seconds it may stay open before it is ended, up to 86400.
+        #[arg(long, default_value_t = 3600)]
         timeout: u64,
 
-        /// A variable every command in it runs with, as NAME=VALUE. Repeatable.
-        #[arg(long = "env", value_name = "NAME=VALUE")]
-        env: Vec<String>,
-
-        /// A name unique among the app's running sandboxes.
-        #[arg(long)]
-        name: Option<String>,
-
-        /// Seconds its machine stays attached after the last command, 0 to 86400,
-        /// so the next command skips a boot. They bill as a running machine.
-        /// Default: floo's, 5.
-        #[arg(long, value_name = "SECONDS", value_parser = keep_warm_seconds)]
-        keep_warm: Option<f64>,
-
-        /// A tag to list it by, as name=value. Repeatable.
-        #[arg(long = "tag", value_name = "NAME=VALUE")]
-        tags: Vec<String>,
-
-        /// Reach no network at all. Not with --allow-cidr or --allow-domain.
-        #[arg(long, conflicts_with_all = ["allow_cidr", "allow_domain"])]
-        block_network: bool,
-
-        /// Reach only these IP ranges (and any --allow-domain), as a CIDR such
-        /// as 203.0.113.0/24. Repeatable.
-        #[arg(long = "allow-cidr", value_name = "CIDR")]
-        allow_cidr: Vec<String>,
-
-        /// Reach only these hosts (and any --allow-cidr): example.com,
-        /// *.example.com for it and every name under it, or *. Repeatable.
-        #[arg(long = "allow-domain", value_name = "DOMAIN")]
-        allow_domain: Vec<String>,
+        /// The program and its arguments. Default: a login shell.
+        #[arg(last = true, value_name = "COMMAND")]
+        command: Vec<String>,
     },
 
     /// Run a command in a sandbox, print its output, and exit with its exit code.
@@ -3317,39 +3366,13 @@ pub fn run() {
         },
 
         Commands::Sandboxes(sub) => match sub {
-            SandboxesCommands::Create {
-                app,
-                image_file,
-                preset,
-                size,
-                cpu,
-                memory,
-                idle,
+            SandboxesCommands::Create(args) => commands::sandboxes::create(&args),
+            SandboxesCommands::Shell {
+                sandbox_id,
+                workdir,
                 timeout,
-                env,
-                name,
-                keep_warm,
-                tags,
-                block_network,
-                allow_cidr,
-                allow_domain,
-            } => commands::sandboxes::create(&commands::sandboxes::CreateArgs {
-                app: &app,
-                image_file: image_file.as_deref(),
-                preset: preset.as_deref(),
-                size: &size,
-                cpu,
-                memory,
-                idle: idle.as_deref(),
-                timeout,
-                env: &env,
-                name: name.as_deref(),
-                keep_warm,
-                tags: &tags,
-                block_network,
-                allow_cidr: &allow_cidr,
-                allow_domain: &allow_domain,
-            }),
+                command,
+            } => commands::sandbox_shell::shell(&sandbox_id, &command, workdir.as_deref(), timeout),
             SandboxesCommands::Exec {
                 sandbox_id,
                 workdir,
@@ -4157,16 +4180,16 @@ mod tests {
 
     #[test]
     fn clap_error_message_names_the_missing_arguments() {
-        // `floo sandboxes create --json` without --app: clap names the missing
-        // flag only on the indented line under the first, so a message cut to
+        // `floo sandboxes exec --json` with nothing to run: clap names what is
+        // missing only on the indented lines under the first, so a message cut to
         // the first line told an agent nothing it could act on.
         output::set_json_mode(false);
         output::set_dry_run_mode(false);
-        let err = parse_err(&["floo", "sandboxes", "create", "--json"]);
+        let err = parse_err(&["floo", "sandboxes", "exec", "sb-1", "--json"]);
         let msg = clap_error_message(&err);
         assert_eq!(
             msg,
-            "the following required arguments were not provided: --app <APP>"
+            "the following required arguments were not provided: <COMMAND>..."
         );
     }
 

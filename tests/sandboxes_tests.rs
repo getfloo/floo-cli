@@ -696,3 +696,154 @@ fn create_sends_the_preset_it_names_and_refuses_one_beside_a_dockerfile() {
         .failure();
     created.assert();
 }
+
+#[test]
+fn create_with_no_app_or_size_leaves_both_to_floo() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let created = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .match_request(|request| {
+            let body = request.utf8_lossy_body().unwrap();
+            body.contains(r#""preset":"coding-agent""#)
+                && !body.contains(r#""app""#)
+                && !body.contains(r#""size""#)
+        })
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_body(format!(
+            r#"{{"id":"{SANDBOX}","app_id":"{APP_ID}","app_name":"acme-agents"}}"#
+        ))
+        .create();
+
+    floo()
+        .args(["sandboxes", "create", "--preset", "coding-agent"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(format!("{SANDBOX}\n"));
+    created.assert();
+}
+
+#[test]
+fn shell_without_a_terminal_says_to_use_exec() {
+    floo()
+        .args(["sandboxes", "shell", SANDBOX])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("floo sandboxes exec"));
+}
+
+#[cfg(unix)]
+#[test]
+#[allow(clippy::unnecessary_mut_passed)] // macOS takes the size as mutable
+fn shell_passes_keys_and_output_on_as_they_are_and_exits_with_its_code() {
+    use std::io::{Read, Write};
+    use std::os::fd::FromRawFd;
+    use std::process::Stdio;
+
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let terminal = format!("/v1/orgs/sandboxes/{SANDBOX}/terminals");
+    let opened = server
+        .mock("POST", terminal.as_str())
+        .match_body(Matcher::PartialJsonString(
+            r#"{"rows":30,"columns":100,"command":["claude"]}"#.to_string(),
+        ))
+        .with_status(201)
+        .with_body(r#"{"id":"t1","data":"JCA=","after":2,"ended":false,"exit_code":null}"#)
+        .create();
+    // Ctrl-C goes there as a key, and does not end the CLI.
+    let typed = server
+        .mock("POST", format!("{terminal}/t1/input").as_str())
+        .match_body(Matcher::JsonString(r#"{"data":"hi\u0003\r"}"#.to_string()))
+        .with_status(204)
+        .create();
+    let read = server
+        .mock("GET", format!("{terminal}/t1/output?after=2").as_str())
+        .with_status(200)
+        .with_chunked_body(|body| {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            // "\x1b[1mbye"
+            body.write_all(br#"{"data":"G1sxbWJ5ZQ==","after":9,"ended":true,"exit_code":3}"#)
+        })
+        .create();
+
+    let (mut ours, mut theirs) = (0, 0);
+    let mut size = libc::winsize {
+        ws_row: 30,
+        ws_col: 100,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: openpty fills the two descriptors, each owned by one File below.
+    let (mut ours, theirs) = unsafe {
+        let made = libc::openpty(
+            &mut ours,
+            &mut theirs,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut size,
+        );
+        assert_eq!(made, 0);
+        (
+            std::fs::File::from_raw_fd(ours),
+            std::fs::File::from_raw_fd(theirs),
+        )
+    };
+    #[allow(deprecated)]
+    let mut shell = std::process::Command::new(assert_cmd::cargo::cargo_bin("floo-local"))
+        .args(["sandboxes", "shell", SANDBOX, "--", "claude"])
+        .env("HOME", home.path())
+        .stdin(Stdio::from(theirs))
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = shell.stdout.take().unwrap();
+    let mut prompt = [0; 2];
+    stdout.read_exact(&mut prompt).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500)); // it takes keys from here on
+    ours.write_all(b"hi\x03\r").unwrap();
+
+    let mut rest = Vec::new();
+    stdout.read_to_end(&mut rest).unwrap();
+    assert_eq!((&prompt, rest.as_slice()), (b"$ ", &b"\x1b[1mbye"[..]));
+    assert_eq!(shell.wait().unwrap().code(), Some(3));
+    opened.assert();
+    typed.assert();
+    read.assert();
+}
+
+#[test]
+fn create_sends_secrets_ports_and_volumes_and_prints_each_url() {
+    let mut server = Server::new();
+    let home = setup_config(&server);
+    let created = server
+        .mock("POST", "/v1/orgs/sandboxes")
+        .match_body(Matcher::PartialJsonString(
+            r#"{"secrets":["OPENAI_API_KEY"],"ports":[3000],"volumes":{"/data":"models"}}"#
+                .to_string(),
+        ))
+        .with_status(201)
+        .with_header("content-type", "application/json")
+        .with_body(format!(
+            r#"{{"id":"{SANDBOX}","app_id":"{APP_ID}","app_name":"agents","urls":{{"3000":"https://ab12.sandbox.getfloo.app"}}}}"#
+        ))
+        .create();
+
+    floo()
+        .args(["sandboxes", "create", "--secret", "OPENAI_API_KEY"])
+        .args(["--port", "3000", "--volume", "models:/data"])
+        .env("HOME", home.path())
+        .assert()
+        .success()
+        .stdout(format!("{SANDBOX}\n"))
+        .stderr(predicate::str::contains("https://ab12.sandbox.getfloo.app"));
+    created.assert();
+    floo()
+        .args(["--json", "sandboxes", "create", "--volume", "/data"])
+        .env("HOME", home.path())
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("INVALID_FORMAT"));
+}
