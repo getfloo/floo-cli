@@ -12,7 +12,7 @@ use base64::Engine;
 use serde_json::Value;
 
 use crate::api_client::FlooClient;
-use crate::cli::CreateSandboxArgs;
+use crate::cli::{CreateSandboxArgs, SandboxNetworkArgs};
 use crate::confirm::{confirm_tier3, ConfirmOutcome, RiskMetadata, Tier};
 use crate::errors::{ErrorCode, FlooApiError};
 use crate::output;
@@ -35,10 +35,10 @@ pub fn create(args: &CreateSandboxArgs) {
         "env": pairs(&args.env, "--env", "PORT=8000"),
         "name": args.name,
         "tags": pairs(&args.tags, "--tag", "task=build"),
-        "block_network": args.block_network,
-        "outbound_cidr_allowlist": (!args.allow_cidr.is_empty()).then_some(&args.allow_cidr),
-        "outbound_domain_allowlist": (!args.allow_domain.is_empty()).then_some(&args.allow_domain),
     });
+    for (field, value) in reached(&args.network) {
+        body[field] = value;
+    }
     // These too are sent only when given: an API from before them refuses the fields.
     if let Some(app) = &args.app {
         body["app"] = serde_json::json!(app);
@@ -72,6 +72,9 @@ pub fn create(args: &CreateSandboxArgs) {
     if !args.ports.is_empty() {
         body["ports"] = serde_json::json!(args.ports);
     }
+    if !args.private_ports.is_empty() {
+        body["private_ports"] = serde_json::json!(args.private_ports);
+    }
     if !args.volumes.is_empty() {
         body["volumes"] = mounts(&args.volumes);
     }
@@ -89,9 +92,48 @@ pub fn create(args: &CreateSandboxArgs) {
     let urls = created.get("urls").and_then(Value::as_object);
     for (port, url) in urls.into_iter().flatten() {
         let url = url.as_str().unwrap_or("-");
-        output::info(&format!("Port {port} is served at {url}"), None);
+        let served = match created["access_tokens"].get(port).and_then(Value::as_str) {
+            Some(token) => {
+                format!("Port {port}, for whoever has this link: {url}/?floo_token={token}")
+            }
+            None => format!("Port {port} is served at {url}"),
+        };
+        output::info(&served, None);
     }
     output::raw_value(&field(&created, "id"));
+}
+
+/// What a sandbox may reach, as the API takes it.
+fn reached(args: &SandboxNetworkArgs) -> [(&'static str, Value); 3] {
+    let list = |given: &Vec<String>| serde_json::json!((!given.is_empty()).then_some(given));
+    [
+        ("block_network", Value::Bool(args.block_network)),
+        ("outbound_cidr_allowlist", list(&args.allow_cidr)),
+        ("outbound_domain_allowlist", list(&args.allow_domain)),
+    ]
+}
+
+/// Change what a sandbox may reach while it runs.
+pub fn network(sandbox_id: &str, args: &SandboxNetworkArgs) {
+    let body = Value::Object(
+        reached(args)
+            .into_iter()
+            .map(|(field, value)| (field.to_string(), value))
+            .collect(),
+    );
+    call(|client| {
+        client
+            .set_sandbox_network(sandbox_id, &body)
+            .map(|()| Value::Null)
+    });
+    let reaches = if args.block_network {
+        "nothing on the network"
+    } else if args.allow_cidr.is_empty() && args.allow_domain.is_empty() {
+        "the public internet"
+    } else {
+        "only what you allowed"
+    };
+    output::success(&format!("{sandbox_id} now reaches {reaches}."), None);
 }
 
 /// `NAME:/path` volumes as the API takes them, each name by its path, or exit.

@@ -1599,6 +1599,10 @@ impl FlooClient {
         self.handle_response_value(resp)
     }
 
+    pub fn set_sandbox_network(&self, id: &str, body: &Value) -> Result<(), FlooApiError> {
+        self.done(self.put_json(&format!("/v1/orgs/sandboxes/{id}/network"), body)?)
+    }
+
     /// Create a sandbox. Its image builds the first time it is asked for, which
     /// can take minutes, so this waits as long as the API does.
     pub fn create_sandbox(&self, body: &Value) -> Result<Value, FlooApiError> {
