@@ -1,7 +1,7 @@
 # Cuts a release tag in CI and starts that tag's publish workflow, so no one pushes a
-# release tag by hand. A human's word in the running session ("I approve <tag>") is the
-# approval: whoever has it dispatches this on main, and nothing here runs on its own (no
-# auto-release, 2026-12-13).
+# release tag by hand. A human's word in the running session is the approval (whose, and in
+# what words: AGENTS.md, "Release Flow"): whoever has it dispatches this on main, and nothing
+# here runs on its own (no auto-release, 2026-12-13).
 #
 #   gh api -X POST repos/getfloo/floo-cli/actions/workflows/cut-release.yml/dispatches \
 #     -f ref=main -f inputs[package]=cli -f inputs[tag]=v2026.12.13

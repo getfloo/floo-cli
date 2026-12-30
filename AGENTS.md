@@ -92,6 +92,7 @@ Auto-detects runtime/framework from project files. Priority: Dockerfile > packag
 - Unit tests inline (`#[cfg(test)] mod tests`), integration tests in `tests/`
 - Reset `output::set_json_mode(false)` and `output::set_dry_run_mode(false)` at the start of every test (global state leaks)
 - Issue tracker: CLI issues live in `getfloo/floo-cli` (this repo). API/infra issues live in `getfloo/floo`.
+- Eddie (GitHub `Espeer5`) edits and merges here without Patrick's approval: once CI is green and review threads are resolved, merge Eddie's PR without requesting Patrick's review.
 - PR closure language is mandatory for issue-driven work:
   - CLI issues: `Closes #N` (same-repo reference)
   - Cross-repo issues: `Closes getfloo/floo#N`
@@ -116,7 +117,7 @@ against the live Clap tree.
 
 ## Release Flow
 
-1. Once Patrick approves the tag in words ("I approve v<tag>"), dispatch **Cut release** (`cut-release.yml`) on main: it creates the `v*` tag on main's head (or the `sha` input) and starts `release.yml` at that tag. No one pushes a release tag by hand. The same workflow cuts the Python packages' tags (`package` input) from their `pyproject.toml` versions.
+1. Patrick and Eddie (GitHub `Espeer5`) each release on their own word. When Eddie asks for a release in Eddie's own session (`gh api user --jq .login` prints `Espeer5`), that is the approval: don't ask Patrick. In any other session, wait until Patrick approves the tag in words ("I approve v<tag>"). Then dispatch **Cut release** (`cut-release.yml`) on main: it creates the `v*` tag on main's head (or the `sha` input) and starts `release.yml` at that tag. No one pushes a release tag by hand. The same workflow cuts the Python packages' tags (`package` input) from their `pyproject.toml` versions.
 2. CI builds binaries for 5 targets (macOS x86/arm, Linux x86/arm, Windows x86)
 3. GitHub Release created with binaries + SHA256 checksums + RSA signatures
 4. Slack `#releases` ping fires (mirrors the platform's deploy.yml notification — gated on `secrets.SLACK_RELEASES_WEBHOOK`; skips with a warning if unset, fails the release if Slack rejects the post)
