@@ -130,6 +130,7 @@ fn handle_connection(
             return forward_sign_in(client, &headers, body_prefix, &target);
         }
     }
+    let headers = one_request_per_connection(&headers);
     let modified_headers = match &role.user {
         Some(user) => inject_identity_headers(&headers, user),
         None => headers,
@@ -282,6 +283,37 @@ fn bad_gateway(mut client: TcpStream, message: &str) -> std::io::Result<()> {
         "HTTP/1.1 502 Bad Gateway\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{message}",
         message.len()
     )
+}
+
+/// Ask the service to close the connection after its answer. Only the first request
+/// on a connection is read here, so one sent after it would skip the identity headers
+/// and the sign-in path. A WebSocket upgrade is one request and keeps its headers.
+///
+/// Input is the request bytes up to and INCLUDING the terminating `\r\n\r\n`.
+fn one_request_per_connection(request_with_terminator: &[u8]) -> Vec<u8> {
+    let header = |line: &[u8], name: &str| -> Option<String> {
+        let line = String::from_utf8_lossy(line);
+        let (found, value) = line.split_once(':')?;
+        found
+            .trim()
+            .eq_ignore_ascii_case(name)
+            .then(|| value.trim().to_ascii_lowercase())
+    };
+    let head = &request_with_terminator[..request_with_terminator.len() - 4];
+    let lines = || head.split(|byte| *byte == b'\n');
+    if lines().any(|line| header(line, "upgrade").as_deref() == Some("websocket")) {
+        return request_with_terminator.to_vec();
+    }
+    let mut out = Vec::with_capacity(request_with_terminator.len() + 32);
+    for line in lines() {
+        if header(line, "connection").is_some() || header(line, "keep-alive").is_some() {
+            continue;
+        }
+        out.extend_from_slice(line.strip_suffix(b"\r").unwrap_or(line));
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(b"Connection: close\r\n\r\n");
+    out
 }
 
 /// Insert identity headers immediately before the final `\r\n\r\n`.
@@ -462,6 +494,68 @@ mod tests {
         assert!(response.contains("set-cookie: a=1"), "{response}");
         assert!(response.contains("set-cookie: b=2"), "{response}");
         assert!(response.ends_with("null"), "{response}");
+    }
+
+    #[test]
+    fn a_websocket_upgrade_keeps_its_connection_header() {
+        let req =
+            b"GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: WebSocket\r\n\r\n";
+        assert_eq!(one_request_per_connection(req), req);
+    }
+
+    #[test]
+    fn every_request_from_a_keep_alive_client_carries_the_identity() {
+        // The service keeps connections open unless told to close, as Node's does, and
+        // answers with the user id it was sent.
+        let service = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let service_port = service.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for mut s in service.incoming().flatten() {
+                thread::spawn(move || loop {
+                    let mut request = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !request.ends_with(b"\r\n\r\n") {
+                        match s.read(&mut byte) {
+                            Ok(1) => request.push(byte[0]),
+                            _ => return,
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&request).to_lowercase();
+                    let id = request
+                        .lines()
+                        .find_map(|line| line.strip_prefix("x-floo-user-id: "))
+                        .unwrap_or("nobody");
+                    let close = request.contains("connection: close");
+                    let connection = if close { "close" } else { "keep-alive" };
+                    let _ = write!(
+                        s,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: {connection}\r\n\r\n{id}",
+                        id.len()
+                    );
+                    if close {
+                        return;
+                    }
+                });
+            }
+        });
+        let role = ProxyRole {
+            user: Some(fixture()),
+            sign_in: None,
+        };
+        let (_proxy_handle, proxy_port) = start_proxy(0, service_port, role).unwrap();
+        // One client, so it reuses a connection whenever the answer allows it.
+        let http = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        for _ in 0..4 {
+            let answer = http
+                .get(format!("http://127.0.0.1:{proxy_port}/"))
+                .send()
+                .unwrap();
+            assert_eq!(answer.text().unwrap(), "01hqk4xyz");
+        }
     }
 
     #[test]
