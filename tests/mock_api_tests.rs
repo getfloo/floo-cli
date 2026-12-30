@@ -9640,6 +9640,60 @@ mod app_api_keys {
     }
 
     #[test]
+    fn keys_create_makes_the_missing_consumer_only_when_asked() {
+        let mut server = Server::new();
+        let home = setup_config(&server);
+        let _resolve = mock_resolve_app(&mut server);
+        let _consumers = server
+            .mock("GET", format!("/v1/apps/{TEST_APP_ID}/consumers").as_str())
+            .with_status(200)
+            .with_body(r#"{"consumers": [], "total": 0}"#)
+            .create();
+        let create_consumer = server
+            .mock("POST", format!("/v1/apps/{TEST_APP_ID}/consumers").as_str())
+            .match_body(Matcher::Json(json!({"name": "pArTnEr"})))
+            .with_status(201)
+            .with_body(json!({"id": CONSUMER_ID, "name": "pArTnEr"}).to_string())
+            .create();
+        let create_key = mock_create_key(&mut server, json!({"name": "worker", "scopes": ["*"]}));
+
+        create_key_command(&home)
+            .args(["--scope", "*"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("floo apps consumers create"))
+            .stderr(predicate::str::contains("--create-consumer"));
+        assert!(!create_consumer.matched());
+
+        create_key_command(&home)
+            .args(["--scope", "*", "--create-consumer"])
+            .assert()
+            .success()
+            .stdout(format!("{RAW_KEY}\n"));
+        create_consumer.assert();
+        create_key.assert();
+    }
+
+    #[test]
+    fn keys_create_with_create_consumer_reuses_an_existing_one() {
+        let mut server = Server::new();
+        let home = setup_config(&server);
+        let _resolve = mock_resolve_app(&mut server);
+        let _consumers = mock_consumers(&mut server);
+        let create_consumer = server
+            .mock("POST", format!("/v1/apps/{TEST_APP_ID}/consumers").as_str())
+            .expect(0)
+            .create();
+        let create_key = mock_create_key(&mut server, json!({"name": "worker", "scopes": ["*"]}));
+        create_key_command(&home)
+            .args(["--scope", "*", "--create-consumer"])
+            .assert()
+            .success();
+        create_consumer.assert();
+        create_key.assert();
+    }
+
+    #[test]
     fn keys_create_reveal_keeps_secret_marker() {
         let mut server = Server::new();
         let home = setup_config(&server);

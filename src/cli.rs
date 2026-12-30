@@ -1198,6 +1198,9 @@ pub enum AppKeyCommands {
         /// Consumer name (case-insensitive) or ID.
         #[arg(long)]
         consumer: String,
+        /// Create the consumer first if the app has none with that name.
+        #[arg(long)]
+        create_consumer: bool,
         /// Scope grant; repeat for multiple scopes. Use '*' explicitly for all scopes.
         #[arg(long = "scope", required = true)]
         scopes: Vec<String>,
@@ -3068,6 +3071,7 @@ pub fn run() {
                 AppKeyCommands::Create {
                     name,
                     consumer,
+                    create_consumer,
                     scopes,
                     rate_limit_rpm,
                     prefix,
@@ -3075,6 +3079,7 @@ pub fn run() {
                 } => commands::apps::create_key(
                     &name,
                     &consumer,
+                    create_consumer,
                     &scopes,
                     rate_limit_rpm,
                     prefix.as_deref(),

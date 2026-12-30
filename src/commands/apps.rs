@@ -405,13 +405,13 @@ fn app_api_result<T>(result: Result<T, FlooApiError>) -> T {
     })
 }
 
-fn consumer_id(client: &FlooClient, app_id: &str, identifier: &str) -> String {
+fn find_consumer_id(client: &FlooClient, app_id: &str, identifier: &str) -> Option<String> {
     let result = app_api_result(client.list_app_consumers(app_id));
     let Some(consumers) = result["consumers"].as_array() else {
         output::error("Invalid consumers.", &ErrorCode::InvalidResponse, None);
         process::exit(1);
     };
-    let found = consumers
+    consumers
         .iter()
         .find(|c| c["id"].as_str() == Some(identifier))
         .or_else(|| {
@@ -420,16 +420,23 @@ fn consumer_id(client: &FlooClient, app_id: &str, identifier: &str) -> String {
                     .as_str()
                     .is_some_and(|name| name.to_lowercase() == identifier.to_lowercase())
             })
-        });
-    if let Some(id) = found.and_then(|c| c["id"].as_str()) {
-        return id.to_owned();
-    }
-    output::error(
-        "App consumer not found.",
-        &ErrorCode::from_api("APP_CONSUMER_NOT_FOUND"),
-        Some("Run `floo apps consumers list` to find a consumer."),
-    );
-    process::exit(1);
+        })
+        .and_then(|c| c["id"].as_str())
+        .map(str::to_owned)
+}
+
+fn consumer_id(client: &FlooClient, app_id: &str, identifier: &str) -> String {
+    find_consumer_id(client, app_id, identifier).unwrap_or_else(|| {
+        output::error(
+            &format!("No consumer named '{identifier}' in this app."),
+            &ErrorCode::from_api("APP_CONSUMER_NOT_FOUND"),
+            Some(
+                "Create one with `floo apps consumers create <name>`, or add `--create-consumer` \
+                 to `floo apps keys create`. `floo apps consumers list` shows the ones you have.",
+            ),
+        );
+        process::exit(1);
+    })
 }
 
 fn app_key_table(result: Value, collection: &str, columns: &[&str]) {
@@ -517,9 +524,13 @@ pub fn keys(consumer: &str, app_flag: Option<&str>) {
 }
 
 /// Create a scoped key; emit its one-time secret only to the stdout success path.
+///
+/// A missing consumer is created only when asked: a consumer is the lasting identity
+/// the app sees, so a mistyped name must not become a new one.
 pub fn create_key(
     name: &str,
     consumer: &str,
+    create_consumer: bool,
     scopes: &[String],
     rate_limit_rpm: Option<u32>,
     prefix: Option<&str>,
@@ -528,7 +539,18 @@ pub fn create_key(
     super::require_auth();
     let client = super::init_client(None);
     let (app_id, _) = super::resolve_app_from_config(&client, app_flag);
-    let id = consumer_id(&client, &app_id, consumer);
+    let id = if create_consumer {
+        find_consumer_id(&client, &app_id, consumer).unwrap_or_else(|| {
+            let created = app_api_result(client.create_app_consumer(&app_id, consumer));
+            let Some(id) = created["id"].as_str() else {
+                output::error("Invalid consumer.", &ErrorCode::InvalidResponse, None);
+                process::exit(1);
+            };
+            id.to_owned()
+        })
+    } else {
+        consumer_id(&client, &app_id, consumer)
+    };
     let mut body = json!({"name": name, "scopes": scopes});
     if let Some(rate) = rate_limit_rpm {
         body["rate_limit_rpm"] = json!(rate);
