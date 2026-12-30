@@ -498,6 +498,8 @@ mod tests {
 
     #[test]
     fn a_websocket_upgrade_keeps_its_connection_header() {
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         let req =
             b"GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: WebSocket\r\n\r\n";
         assert_eq!(one_request_per_connection(req), req);
@@ -505,6 +507,8 @@ mod tests {
 
     #[test]
     fn every_request_from_a_keep_alive_client_carries_the_identity() {
+        crate::output::set_json_mode(false);
+        crate::output::set_dry_run_mode(false);
         // The service keeps connections open unless told to close, as Node's does, and
         // answers with the user id it was sent.
         let service = TcpListener::bind(("127.0.0.1", 0)).unwrap();
