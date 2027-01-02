@@ -5,13 +5,13 @@
     "url": "https://getfloo.com"
   },
   "metadata": {
-    "description": "Deploy a web app to a floo dev URL, edit a floo-hosted project, or diagnose a failed deploy from its logs."
+    "description": "Start an isolated sandbox, edit files, run tests and reopen or shut down the workspace. Deploy and inspect web apps."
   },
   "plugins": [
     {
       "name": "floo",
       "source": "./plugin",
-      "description": "Deploy a web app to a floo dev URL, edit a floo-hosted project, or diagnose a failed deploy from its logs.",
+      "description": "Start an isolated sandbox, edit files, run tests and reopen or shut down the workspace. Deploy and inspect web apps.",
       "category": "deployment",
       "homepage": "https://getfloo.com"
     }
