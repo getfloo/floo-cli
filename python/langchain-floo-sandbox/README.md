@@ -1,6 +1,6 @@
 # FlooSandbox for LangChain Deep Agents
 
-Use one Floo Agent Computer per coding task. The agent can edit small files with the VM off and run tests against those same files. If the next call lands on another worker, reconnect to the same workspace by ID.
+Use one Agent Computer per coding task. The agent can edit small files with the VM off and run tests against those same files. If the next call lands on another worker, reconnect to the same workspace by ID.
 
 Install [the Python backend](https://pypi.org/project/langchain-floo-sandbox/0.0.2/) with Python 3.11 or newer:
 
@@ -25,7 +25,7 @@ app = floo.App.lookup(os.environ["FLOO_APP_NAME"])
 sandbox = floo.Sandbox.create(app=app, timeout=300, block_network=True)
 try:
     first = FlooSandbox(sandbox=sandbox)
-    (upload,) = first.upload_files([("/work/input.txt", b"hello from Floo\n")])
+    (upload,) = first.upload_files([("/work/input.txt", b"hello from floo\n")])
     if upload.error:
         raise RuntimeError(upload.error)
 
@@ -63,4 +63,4 @@ uv run --locked --group test pytest --disable-socket tests/unit_tests
 uv run --locked --group test pytest --timeout 120 tests/integration_tests
 ```
 
-The integration tests use your Floo credentials and create two short-lived sandboxes. Seven assertions in `langchain-tests==1.2.0` have strict expected failures. Deep Agents returns absolute file paths, excludes directories from glob results, and replaces existing files on write. The lifecycle test checks all three behaviors.
+The integration tests use your floo credentials and create two short-lived sandboxes. Seven assertions in `langchain-tests==1.2.0` have strict expected failures. Deep Agents returns absolute file paths, excludes directories from glob results, and replaces existing files on write. The lifecycle test checks all three behaviors.

@@ -1,6 +1,6 @@
 # openai-agents-floo
 
-Run shell commands in an isolated workspace and [restore files on a later run](https://getfloo.com/docs/guides/openai-agents-sdk#resume-a-workspace). Floo is an [external provider](https://openai.github.io/openai-agents-python/sandbox/clients/#external-providers) for the OpenAI Agents SDK. Install [the package](https://pypi.org/project/openai-agents-floo/0.2.0/) in a fresh Python 3.11+ environment. It pins `openai-agents==0.30.0` and `floo-sandbox==0.5.5`.
+Run shell commands in an isolated workspace and [restore files on a later run](https://getfloo.com/docs/guides/openai-agents-sdk#resume-a-workspace). `openai-agents-floo` is an [external provider](https://openai.github.io/openai-agents-python/sandbox/clients/#external-providers) for the OpenAI Agents SDK. Install [the package](https://pypi.org/project/openai-agents-floo/0.2.0/) in a fresh Python 3.11+ environment. It pins `openai-agents==0.30.0` and `floo-sandbox==0.5.5`.
 
 ```sh
 python -m pip install openai-agents-floo==0.2.0
@@ -11,7 +11,7 @@ python -m pip check
 
 The older provider `0.1.0` pairs `openai-agents==0.26.0` with `floo-sandbox==0.2.0`. That sandbox SDK can fail before the first command because it lacks the required protocol version. Keep that environment separate for saved state. Cross-version migration of saved Runner state is unverified.
 
-[Floo quickstart](https://getfloo.com/docs/guides/openai-agents-sdk)
+[floo quickstart](https://getfloo.com/docs/guides/openai-agents-sdk)
 
 Set `FLOO_API_KEY` in the application environment and `FLOO_APP_NAME` to an existing app. Set `FLOO_ORG_ID` to select an org when using a personal key. The floo SDK manages its shared transport. The provider captures that transport when you construct the client.
 
