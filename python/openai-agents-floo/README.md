@@ -1,9 +1,9 @@
 # openai-agents-floo
 
-This checkout pairs `openai-agents-floo==0.2.0` with `openai-agents==0.30.0` and `floo-sandbox==0.5.5`. Install from this directory in a fresh Python 3.11+ environment.
+Run shell commands in an isolated workspace and [restore files on a later run](https://getfloo.com/docs/guides/openai-agents-sdk#resume-a-workspace). `openai-agents-floo` is an [external provider](https://openai.github.io/openai-agents-python/sandbox/clients/#external-providers) for the OpenAI Agents SDK. Install [the package](https://pypi.org/project/openai-agents-floo/0.2.0/) in a fresh Python 3.11+ environment. It pins `openai-agents==0.30.0` and `floo-sandbox==0.5.5`.
 
 ```sh
-python -m pip install .
+python -m pip install openai-agents-floo==0.2.0
 python -m pip check
 ```
 
